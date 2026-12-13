@@ -313,9 +313,11 @@ function viewHome() {
 /* ---------- Wert eintippen ---------- */
 function openEntry(day, slot) {
   const e = db.entries[keyOf(day, slot)];
+  // Freie Notiz = alle Notizen, die keine der Schnellnotizen («Schwindel» usw.) sind
+  const note = e ? (e.notes || []).filter((t) => !NOTE_TAGS.includes(t)).join(', ') : '';
   draft = e
-    ? { day, slot, sys: String(e.sys), dia: String(e.dia), pulse: e.pulse ? String(e.pulse) : '', active: 'sys', error: '', existing: true }
-    : { day, slot, sys: '', dia: '', pulse: '', active: 'sys', error: '', existing: false };
+    ? { day, slot, sys: String(e.sys), dia: String(e.dia), pulse: e.pulse ? String(e.pulse) : '', note, active: 'sys', error: '', existing: true }
+    : { day, slot, sys: '', dia: '', pulse: '', note: '', active: 'sys', error: '', existing: false };
   if (e) draft.fresh = true; // erste Ziffer ersetzt den alten Wert
   go({ name: 'entry' });
 }
@@ -371,6 +373,10 @@ function viewEntry() {
   <div class="stack ${draft.shake ? 'shake' : ''}">${fields}</div>
   ${draft.error ? `<div class="error pop-in" role="alert">${esc(draft.error)}</div>` : ''}
   <div class="keypad">${keys}</div>
+  <label class="stack notefield" style="gap:6px">
+    <span class="row between"><b>Notizen</b><span class="small">freiwillig</span></span>
+    <textarea class="input" id="entryNote" rows="2" maxlength="300" placeholder="z. B. Tablette später genommen, schlecht geschlafen">${esc(draft.note || '')}</textarea>
+  </label>
   <button type="button" class="btn" data-act="save" ${ready ? '' : 'disabled'}>${svg('check', 26, 2.5)}Speichern</button>
   ${draft.existing ? '<button type="button" class="btn danger" data-act="delete">Diese Messung löschen</button>' : ''}`;
 }
@@ -383,7 +389,11 @@ function saveEntry() {
   if (draft.error) { draft.shake = true; render(); return; }
   const k = keyOf(draft.day, draft.slot);
   const old = db.entries[k];
-  db.entries[k] = { sys, dia, pulse, time: old ? old.time : hm(new Date()), notes: old ? old.notes || [] : [] };
+  // Schnellnotizen behalten, freie Notiz ersetzen. Semikolon und Zeilenumbruch würden die
+  // Sicherungsdatei (CSV) durcheinanderbringen, darum durch Komma bzw. Leerzeichen ersetzen.
+  const note = String(draft.note || '').replace(/;/g, ',').replace(/\s+/g, ' ').trim();
+  const tags = old ? (old.notes || []).filter((t) => NOTE_TAGS.includes(t)) : [];
+  db.entries[k] = { sys, dia, pulse, time: old ? old.time : hm(new Date()), notes: note ? [...tags, note] : tags };
   save();
   go({ name: 'saved', key: k });
 }
@@ -422,6 +432,8 @@ function viewSaved() {
   <div class="stack rise" style="--d:5">
     <h2>Notiz dazu? <span style="font-weight:400;color:var(--muted)">(freiwillig)</span></h2>
     <div class="tags">${tags}</div>
+    ${(() => { const free = (e.notes || []).filter((t) => !NOTE_TAGS.includes(t)).join(', ');
+      return free ? `<div class="card" style="padding:12px 14px"><div class="small">Deine Notiz</div><div>${esc(free)}</div></div>` : ''; })()}
   </div>
   <button type="button" class="btn" data-act="go" data-v="home">Fertig</button>`;
 }
@@ -1168,6 +1180,7 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const t = ev.target;
+  if (t.id === 'entryNote' && draft) { draft.note = t.value; return; }
   if (t.dataset && t.dataset.r && scan) {
     const r = scanRow(t.dataset.r);
     if (r) { r[t.dataset.k] = t.value.trim(); r.ok = false; }

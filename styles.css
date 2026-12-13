@@ -104,6 +104,7 @@ h2 { margin: 0; font-size: 21px; }
 .field .lbl b { font-size: 20px; }
 .field .lbl span { font-size: 14px; color: var(--muted); }
 .field .val { font-size: 38px; font-weight: 700; letter-spacing: 1px; }
+.notefield textarea.input { min-height: 84px; font-size: 18px; resize: none; line-height: 1.35; }
 .keypad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .key { height: 58px; border-radius: 14px; border: 2px solid var(--line-strong); background: var(--card); font-size: 30px; font-weight: 700; }
 .key.fn { font-size: 18px; background: var(--muted-bg); }

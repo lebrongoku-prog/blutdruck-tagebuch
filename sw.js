@@ -1,6 +1,6 @@
 // Offline-Unterstützung: App-Dateien werden auf dem Handy zwischengespeichert.
 // Bei jeder Änderung an den App-Dateien die Versionsnummer erhöhen.
-const CACHE = 'blutdruck-v11';
+const CACHE = 'blutdruck-v12';
 const FILES = [
   './',
   './index.html',
