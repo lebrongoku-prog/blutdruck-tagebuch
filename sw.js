@@ -1,6 +1,6 @@
 // Offline-Unterstützung: App-Dateien werden auf dem Handy zwischengespeichert.
 // Bei jeder Änderung an den App-Dateien die Versionsnummer erhöhen.
-const CACHE = 'blutdruck-v4';
+const CACHE = 'blutdruck-v5';
 const FILES = [
   './',
   './index.html',
@@ -27,8 +27,9 @@ self.addEventListener('activate', (e) => {
 // Zuerst aus dem Netz (damit Updates ankommen), ohne Internet aus dem Zwischenspeicher.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  // cache: 'no-cache' fragt beim Server nach, ob es eine neuere Version gibt (statt alte Browser-Kopie zu nehmen)
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request.url, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));

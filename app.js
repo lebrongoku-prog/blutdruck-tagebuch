@@ -93,10 +93,31 @@ function chip(e) {
 let view = { name: 'home' };
 let draft = null;
 
-function go(v) { view = v; render(); window.scrollTo(0, 0); }
+// mode: 'screen' = Bildschirmwechsel mit Einblenden, 'soft' = nur Inhalte animieren, '' = ohne Animation
+function go(v, mode = 'screen') { view = v; render(mode); if (mode === 'screen') window.scrollTo(0, 0); }
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function toast(msg) {
-  $toast.textContent = msg; $toast.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.hidden = true; }, 2600);
+  $toast.textContent = msg; $toast.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.classList.remove('show'); }, 2600);
+}
+
+function countUp() {
+  if (reduceMotion()) return;
+  $app.querySelectorAll('[data-count]').forEach((el) => {
+    const end = +el.dataset.count; const t0 = performance.now(); const dur = 700;
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / dur);
+      el.textContent = Math.round(end * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+function segHtml(opts, cur, prev, act) {
+  const i = Math.max(0, opts.findIndex(([v]) => v === cur));
+  const from = Math.max(0, opts.findIndex(([v]) => v === (prev ?? cur)));
+  const btns = opts.map(([v, l]) => `<button type="button" data-act="${act}" data-n="${v}" aria-pressed="${cur === v}">${l}</button>`).join('');
+  return `<div class="seg" role="group" aria-label="Zeitraum" style="--n:${opts.length};--from:${from};--to:${i}"><span class="seg-pill" aria-hidden="true"></span>${btns}</div>`;
 }
 
 function renderNav() {
@@ -106,12 +127,22 @@ function renderNav() {
     `<button type="button" data-act="tab" data-v="${id}" ${active === id ? 'aria-current="page"' : ''}>${svg(icon, 28, active === id ? 2.2 : 2)}${label}</button>`).join('');
 }
 
-function render() {
+function render(mode = '') {
   const fullScreen = ['entry', 'saved', 'settings', 'report', 'scan'].includes(view.name);
   document.body.classList.toggle('no-nav', fullScreen);
   const fn = { home: viewHome, entry: viewEntry, saved: viewSaved, week: viewWeek, trend: viewTrend, settings: viewSettings, report: viewReport, scan: viewScan }[view.name];
   $app.innerHTML = fn();
+  $app.classList.remove('enter', 'screen');
+  if (mode) {
+    void $app.offsetWidth; // Animation neu starten
+    $app.classList.add('enter');
+    if (mode === 'screen') $app.classList.add('screen');
+    countUp();
+  }
   renderNav();
+  // einmalige Animations-Merker zurücksetzen
+  if (draft) { draft.pop = null; draft.justActive = false; draft.shake = false; }
+  if (scan) scan.justOk = null;
 }
 
 /* ---------- Heute ---------- */
@@ -131,18 +162,18 @@ function viewHome() {
     const e = db.entries[keyOf(day, s.id)];
     const icon = `<span class="slot-icon i-${s.id}">${svg(s.id, 28)}</span>`;
     if (e) {
-      return `<button type="button" class="slot" data-act="open" data-slot="${s.id}" aria-label="${s.name}: ${e.sys} zu ${e.dia}, ${rate(e).label}. Antippen zum Ändern">
+      return `<button type="button" class="slot rise" style="--d:${i + 1}" data-act="open" data-slot="${s.id}" aria-label="${s.name}: ${e.sys} zu ${e.dia}, ${rate(e).label}. Antippen zum Ändern">
         ${icon}<span class="stack" style="gap:2px"><span class="slot-name">${s.name}</span><span class="slot-info">${e.time ? `gemessen ${esc(e.time)}` : 'eingelesen'}</span></span>
         <span class="right"><span class="slot-value">${e.sys}/${e.dia}</span>${chip(e)}</span></button>`;
     }
     if (s.id === cur) {
-      return `<div class="card current slot-wrap">
+      return `<div class="card current slot-wrap rise" style="--d:${i + 1}">
         <div class="row">${icon}<span class="stack" style="gap:2px"><span class="slot-name">${s.name}</span><span class="slot-info" style="color:var(--accent);font-weight:700">Jetzt dran</span></span></div>
         <button type="button" class="btn" data-act="open" data-slot="${s.id}">${svg('plus', 26, 2.5)}Jetzt messen</button></div>`;
     }
     const info = i < curIdx ? 'nicht gemessen' : `ab ${pad(s.from)}:00 Uhr`;
     const right = i < curIdx ? 'nachtragen' : 'noch offen';
-    return `<button type="button" class="slot" data-act="open" data-slot="${s.id}" aria-label="${s.name}: ${right}">
+    return `<button type="button" class="slot rise" style="--d:${i + 1}" data-act="open" data-slot="${s.id}" aria-label="${s.name}: ${right}">
       ${icon}<span class="stack" style="gap:2px"><span class="slot-name">${s.name}</span><span class="slot-info">${info}</span></span>
       <span class="right small" style="font-size:17px">${right}</span></button>`;
   }).join('');
@@ -191,13 +222,13 @@ function press(k) {
   const f = draft.active;
   draft.error = '';
   if (k === 'del') { draft[f] = draft.fresh ? '' : draft[f].slice(0, -1); draft.fresh = false; }
-  else if (k === 'next') { draft.active = order[Math.min(order.indexOf(f) + 1, 2)]; draft.fresh = !!draft[draft.active]; }
+  else if (k === 'next') { draft.active = order[Math.min(order.indexOf(f) + 1, 2)]; draft.fresh = !!draft[draft.active]; draft.justActive = draft.active !== f; }
   else {
     let v = draft.fresh ? '' : draft[f];
     draft.fresh = false;
     if (v.length >= 3) return;
-    v += k; draft[f] = v;
-    if (advanceIfDone(f, v)) { draft.active = order[order.indexOf(f) + 1]; draft.fresh = !!draft[draft.active]; }
+    v += k; draft[f] = v; draft.pop = f;
+    if (advanceIfDone(f, v)) { draft.active = order[order.indexOf(f) + 1]; draft.fresh = !!draft[draft.active]; draft.justActive = true; draft.pop = null; }
   }
   render();
 }
@@ -207,8 +238,13 @@ function viewEntry() {
   const d = parseYmd(draft.day);
   const fields = [['sys', 'Oberer Wert', 'SYS · mmHg'], ['dia', 'Unterer Wert', 'DIA · mmHg'], ['pulse', 'Puls', 'freiwillig · pro Minute']].map(([id, label, hint]) => {
     const on = draft.active === id; const v = draft[id];
-    const shown = v === '' ? (on ? '_' : '–') : (on && !draft.fresh ? v + '_' : v);
-    return `<button type="button" class="field ${on ? 'active' : ''}" data-act="field" data-f="${id}" aria-label="${label}: ${v || 'leer'}">
+    const cursor = '<span class="cursor">_</span>';
+    let shown;
+    if (v === '') shown = on ? cursor : '–';
+    else if (!on || draft.fresh) shown = v;
+    else if (draft.pop === id) shown = `${v.slice(0, -1)}<span class="pop">${v.slice(-1)}</span>${cursor}`;
+    else shown = v + cursor;
+    return `<button type="button" class="field ${on ? 'active' : ''} ${on && draft.justActive ? 'just-active' : ''}" data-act="field" data-f="${id}" aria-label="${label}: ${v || 'leer'}">
       <span class="lbl"><b>${label}</b><span>${hint}</span></span><span class="val">${shown}</span></button>`;
   }).join('');
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'next'].map((k) => {
@@ -223,8 +259,8 @@ function viewEntry() {
     <h1 style="font-size:32px">${s.name} ${draft.existing ? 'ändern' : 'messen'}</h1>
     <div class="sub">${isToday ? 'Heute' : `${WD[d.getDay()]}, ${dmy(d)}`} · Zahlen vom Messgerät abtippen</div>
   </div>
-  <div class="stack">${fields}</div>
-  ${draft.error ? `<div class="error" role="alert">${esc(draft.error)}</div>` : ''}
+  <div class="stack ${draft.shake ? 'shake' : ''}">${fields}</div>
+  ${draft.error ? `<div class="error pop-in" role="alert">${esc(draft.error)}</div>` : ''}
   <div class="keypad">${keys}</div>
   <button type="button" class="btn" data-act="save" ${ready ? '' : 'disabled'}>${svg('check', 26, 2.5)}Speichern</button>
   ${draft.existing ? '<button type="button" class="btn danger" data-act="delete">Diese Messung löschen</button>' : ''}`;
@@ -235,7 +271,7 @@ function saveEntry() {
   else if (dia < 30 || dia > 160) draft.error = 'Der untere Wert sieht ungewöhnlich aus. Bitte prüfen.';
   else if (dia >= sys) draft.error = 'Der untere Wert muss kleiner sein als der obere.';
   else if (pulse !== null && (pulse < 30 || pulse > 220)) draft.error = 'Der Puls sieht ungewöhnlich aus. Bitte prüfen.';
-  if (draft.error) { render(); return; }
+  if (draft.error) { draft.shake = true; render(); return; }
   const k = keyOf(draft.day, draft.slot);
   const old = db.entries[k];
   db.entries[k] = { sys, dia, pulse, time: old ? old.time : hm(new Date()), notes: old ? old.notes || [] : [] };
@@ -262,19 +298,19 @@ function viewSaved() {
   }).join('');
   return `
   <div class="stack" style="align-items:center;text-align:center;padding-top:16px">
-    <div style="width:84px;height:84px;border-radius:42px;background:var(--good);color:#fff;display:flex;align-items:center;justify-content:center">${svg('check', 46, 3)}</div>
+    <div class="check-pop" style="width:84px;height:84px;border-radius:42px;background:var(--good);color:#fff;display:flex;align-items:center;justify-content:center"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="draw" pathLength="1" d="M20 6 9 17l-5-5"/></svg></div>
     <h1>Gespeichert</h1>
     <div class="sub">${slotById(slot).name} · ${WD[d.getDay()]}${e.time ? `, ${esc(e.time)} Uhr` : ''}</div>
   </div>
-  <div class="card stack" style="gap:14px">
+  <div class="card stack rise" style="gap:14px;--d:2">
     <div class="grid3" style="text-align:center">
       <div><div class="small">Oben</div><div style="font-size:34px;font-weight:700">${e.sys}</div></div>
       <div><div class="small">Unten</div><div style="font-size:34px;font-weight:700">${e.dia}</div></div>
       <div><div class="small">Puls</div><div style="font-size:34px;font-weight:700">${e.pulse || '–'}</div></div>
     </div>
-    <div class="verdict ${r.cls}">${svg(icon, 24, 2.4)}<div><b>${r.label}</b><span style="font-size:16px">${text}</span></div></div>
+    <div class="verdict ${r.cls} rise" style="--d:4">${svg(icon, 24, 2.4)}<div><b>${r.label}</b><span style="font-size:16px">${text}</span></div></div>
   </div>
-  <div class="stack">
+  <div class="stack rise" style="--d:5">
     <h2>Notiz dazu? <span style="font-weight:400;color:var(--muted)">(freiwillig)</span></h2>
     <div class="tags">${tags}</div>
   </div>
@@ -303,7 +339,7 @@ function viewWeek() {
       const r = rate(e);
       return `<td><span class="c ${r.cls}" aria-label="${e.sys} zu ${e.dia}, ${r.label}">${r.mark}${e.sys}/${e.dia}</span></td>`;
     }).join('');
-    rows += `<tr class="${day === today ? 'today' : ''}"><th scope="row"><span class="dayname" style="${day === today ? 'color:var(--accent)' : ''}">${WD_SHORT[d.getDay()]}</span><span class="daynum">${d.getDate()}.</span></th>${cells}</tr>`;
+    rows += `<tr class="${day === today ? 'today' : ''} rise" style="--d:${i + 1}"><th scope="row"><span class="dayname" style="${day === today ? 'color:var(--accent)' : ''}">${WD_SHORT[d.getDay()]}</span><span class="daynum">${d.getDate()}.</span></th>${cells}</tr>`;
   }
   const avg = average(all);
   const range = start.getMonth() === end.getMonth()
@@ -317,7 +353,7 @@ function viewWeek() {
       <div class="small" style="font-size:16px">${avg ? `Ø ${avg.sys}/${avg.dia}${avg.pulse ? ` · Puls ${avg.pulse}` : ''}` : 'Noch keine Werte'}</div></div>
     <button type="button" class="round" data-act="week" data-d="1" aria-label="Nächste Woche" ${off >= 0 ? 'disabled style="opacity:.35"' : ''}>${svg('next', 22, 2.5)}</button>
   </div>
-  <table class="wk">
+  <table class="wk ${view.dir > 0 ? 'from-right' : view.dir < 0 ? 'from-left' : ''}">
     <thead><tr><th scope="col" style="width:14%;text-align:left;padding-left:10px">Tag</th>${SLOTS.map((s) => `<th scope="col" style="width:21.5%">${s.name}</th>`).join('')}</tr></thead>
     <tbody>${rows}</tbody>
   </table>
@@ -364,7 +400,7 @@ function chartSvg(days) {
     let segs = [], cur = [];
     days.forEach((d, i) => { if (d.avg) cur.push(`${X(i)},${Y(d.avg[key])}`); else if (cur.length) { segs.push(cur); cur = []; } });
     if (cur.length) segs.push(cur);
-    const dots = days.length <= 31 ? days.map((d, i) => d.avg ? `<circle cx="${X(i)}" cy="${Y(d.avg[key])}" r="3.5" fill="${color}"/>` : '').join('') : '';
+    const dots = days.length <= 31 ? days.map((d, i) => d.avg ? `<circle class="dot" style="--d:${i}" cx="${X(i)}" cy="${Y(d.avg[key])}" r="3.5" fill="${color}"/>` : '').join('') : '';
     return segs.map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round" ${dash ? 'stroke-dasharray="7 4"' : ''}/>`).join('') + dots;
   };
   const top = Math.min(Math.max(+Y(g.goodSys), 12), H - 18);
@@ -372,18 +408,17 @@ function chartSvg(days) {
     <rect x="36" y="${top}" width="308" height="${(H - 18 - top).toFixed(1)}" fill="#E3F1E6"/>
     ${grid}
     <line x1="36" x2="344" y1="${top}" y2="${top}" stroke="#1E5B2E" stroke-width="1.5" stroke-dasharray="5 4"/>
-    ${line('sys', '#1D4E89', false)}${line('dia', '#C2610F', true)}
+    <defs><clipPath id="reveal"><rect class="reveal" x="0" y="0" width="${W}" height="${H}"/></clipPath></defs>
+    <g clip-path="url(#reveal)">${line('sys', '#1D4E89', false)}${line('dia', '#C2610F', true)}</g>
   </svg>`;
 }
 function viewTrend() {
   const n = view.range || 14;
   const days = daily(n);
   const avg = average(days.flatMap((d) => d.list));
-  const seg = [[14, '14 Tage'], [30, '30 Tage'], [90, '3 Monate']].map(([v, l]) =>
-    `<button type="button" data-act="range" data-n="${v}" aria-pressed="${n === v}">${l}</button>`).join('');
   return `
   <h1>Verlauf</h1>
-  <div class="seg" role="group" aria-label="Zeitraum">${seg}</div>
+  ${segHtml([[14, '14 Tage'], [30, '30 Tage'], [90, '3 Monate']], n, view.prev, 'range')}
   <div class="card stack" style="padding:14px 6px;align-items:center">
     ${avg ? chartSvg(days) : '<div class="sub" style="padding:40px 10px;text-align:center">Noch keine Werte in diesem Zeitraum.</div>'}
     <div class="row" style="flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:15px">
@@ -393,9 +428,9 @@ function viewTrend() {
     </div>
   </div>
   <div class="grid3">
-    <div class="stat"><span class="small">Ø Oben</span><b>${avg ? avg.sys : '–'}</b><span class="small">mmHg</span></div>
-    <div class="stat"><span class="small">Ø Unten</span><b>${avg ? avg.dia : '–'}</b><span class="small">mmHg</span></div>
-    <div class="stat"><span class="small">Ø Puls</span><b>${avg && avg.pulse ? avg.pulse : '–'}</b><span class="small">pro Min.</span></div>
+    <div class="stat"><span class="small">Ø Oben</span><b ${avg ? `data-count="${avg.sys}"` : ''}>${avg ? avg.sys : '–'}</b><span class="small">mmHg</span></div>
+    <div class="stat"><span class="small">Ø Unten</span><b ${avg ? `data-count="${avg.dia}"` : ''}>${avg ? avg.dia : '–'}</b><span class="small">mmHg</span></div>
+    <div class="stat"><span class="small">Ø Puls</span><b ${avg && avg.pulse ? `data-count="${avg.pulse}"` : ''}>${avg && avg.pulse ? avg.pulse : '–'}</b><span class="small">pro Min.</span></div>
   </div>
   <button type="button" class="btn" data-act="go" data-v="report">${svg('print', 24, 2.2)}Bericht für die Ärztin</button>
   <button type="button" class="btn secondary" data-act="backup">${svg('share', 24, 2.2)}Sicherung senden</button>`;
@@ -414,15 +449,14 @@ function viewReport() {
       return `<tr><td>${WD_SHORT[dt.getDay()]} ${dmy(dt)}</td><td>${s.name} ${esc(e.time)}</td><td><b>${e.sys}/${e.dia}</b></td><td>${e.pulse || '–'}</td><td>${rate(e).label}</td><td>${esc((e.notes || []).join(', '))}</td></tr>`;
     }).join('');
   }).join('');
-  const seg = [[30, '30 Tage'], [90, '3 Monate']].map(([v, l]) =>
-    `<button type="button" data-act="rrange" data-n="${v}" aria-pressed="${n === v}">${l}</button>`).join('');
+  const seg = segHtml([[30, '30 Tage'], [90, '3 Monate']], n, view.prev, 'rrange');
   return `
   <button type="button" class="back no-print" data-act="go" data-v="trend">${svg('back', 22, 2.5)}Zurück</button>
   <div class="report card stack">
     <h1 style="font-size:28px">Blutdruck-Protokoll</h1>
     <div class="sub">Letzte ${n} Tage · erstellt am ${dmy(new Date())}</div>
     ${avg ? `<div><b>Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}</b> · ${days.reduce((a, d) => a + d.list.length, 0)} Messungen</div>` : ''}
-    <div class="seg no-print" role="group" aria-label="Zeitraum">${seg}</div>
+    <div class="no-print">${seg}</div>
     ${rows ? `<div style="overflow-x:auto"><table><thead><tr><th>Datum</th><th>Zeit</th><th>Wert</th><th>Puls</th><th>Bereich</th><th>Notiz</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}
   </div>
   <div class="hint no-print">Tipp: Auf «Drucken / PDF» tippen. Im nächsten Fenster oben auf das Teilen-Symbol tippen, dann lässt sich der Bericht als PDF per Mail oder WhatsApp senden.</div>
@@ -577,15 +611,19 @@ function prepareImage(url) {
     img.src = url;
   });
 }
-function setScanProgress(t) { scan.progress = t; const el = document.getElementById('scanProgress'); if (el) el.textContent = t; }
+function setScanProgress(t, pct) {
+  scan.progress = t; if (pct !== undefined) scan.pct = pct;
+  const el = document.getElementById('scanProgress'); if (el) el.textContent = t;
+  const bar = document.getElementById('scanBar'); if (bar && pct !== undefined) bar.style.width = `${pct}%`;
+}
 async function runOcr() {
-  scan.phase = 'reading'; scan.error = ''; render();
+  scan.phase = 'reading'; scan.error = ''; scan.pct = 0; render('soft');
   setScanProgress('Texterkennung wird geladen …');
   try {
     await loadScript(TESS_URL);
     const canvas = await prepareImage(scan.imgUrl);
     const worker = await Tesseract.createWorker('deu', 1, {
-      logger: (m) => { if (m.status === 'recognizing text') setScanProgress(`Liste wird gelesen … ${Math.round(m.progress * 100)} %`); }
+      logger: (m) => { if (m.status === 'recognizing text') setScanProgress(`Liste wird gelesen … ${Math.round(m.progress * 100)} %`, Math.round(m.progress * 100)); }
     });
     const { data } = await worker.recognize(canvas);
     await worker.terminate();
@@ -596,7 +634,7 @@ async function runOcr() {
     scan.phase = 'preview';
     scan.error = 'Das Auslesen hat nicht geklappt. Ist das iPhone mit dem Internet verbunden? Beim ersten Mal wird die Texterkennung geladen.';
   }
-  render(); window.scrollTo(0, 0);
+  render('screen'); window.scrollTo(0, 0);
 }
 
 // Erkennt Zeilen wie «13.12.2026 Morgen 07:40 128/82 68» oder eine Datumszeile mit Werten darunter.
@@ -681,10 +719,10 @@ function viewScan() {
     const reading = scan.phase === 'reading';
     return `${back}
     <h1>${reading ? 'Wird gelesen …' : 'Ist das die richtige Liste?'}</h1>
-    <img src="${scan.imgUrl}" alt="Foto der Liste" style="width:100%;max-height:52vh;object-fit:contain;border-radius:16px;background:#fff;border:2px solid var(--line)">
+    <div class="scanimg ${reading ? 'reading' : ''}"><img src="${scan.imgUrl}" alt="Foto der Liste" style="width:100%;max-height:52vh;object-fit:contain;border-radius:16px;background:#fff;border:2px solid var(--line);display:block"></div>
     ${scan.error ? `<div class="error" role="alert">${esc(scan.error)}</div>` : ''}
     ${reading
-      ? `<div class="card row" style="justify-content:center"><b id="scanProgress">${esc(scan.progress)}</b></div><div class="small" style="text-align:center">Das kann eine halbe Minute dauern.</div>`
+      ? `<div class="card stack" style="align-items:center"><b id="scanProgress">${esc(scan.progress)}</b><div class="bar"><span id="scanBar" style="width:${scan.pct || 0}%"></span></div></div><div class="small" style="text-align:center">Das kann eine halbe Minute dauern.</div>`
       : `<div class="sub">Sind alle Zahlen gut lesbar und scharf?</div>
          <button type="button" class="btn" data-act="scanrun">${svg('check', 26, 2.5)}Ja, Liste auslesen</button>
          <label class="btn secondary">Anderes Foto wählen<input type="file" id="scanFile" accept="image/*" hidden></label>`}`;
@@ -698,7 +736,7 @@ function viewScan() {
     const dup = rowDuplicate(r);
     const warn = prob || (dup ? 'Gleicher Tag und gleiche Tageszeit kommt mehrmals vor' : '') || (exists ? `Ersetzt den gespeicherten Wert ${exists.sys}/${exists.dia}` : '');
     const inp = (k, label, w) => `<label class="stack" style="gap:2px;flex:${w}"><span class="small">${label}</span><input class="input" data-r="${r.id}" data-k="${k}" inputmode="numeric" pattern="[0-9]*" value="${esc(r[k])}" style="text-align:center;font-weight:700;padding:0 6px"></label>`;
-    return `<div class="card stack scanrow ${r.ok ? 'ok' : ''}">
+    return `<div class="card stack scanrow rise ${r.ok ? 'ok' : ''} ${scan.justOk === r.id ? 'just-ok' : ''}" style="--d:${Math.min(i, 8) + 1}">
       <div class="row between"><b>Zeile ${i + 1}</b><button type="button" class="linkbtn" data-act="scandel" data-r="${r.id}">Entfernen</button></div>
       ${r.source ? `<div class="small">Gelesen: «${esc(r.source)}»</div>` : ''}
       <div class="row" style="gap:8px;align-items:flex-end">
@@ -749,7 +787,7 @@ document.addEventListener('click', (ev) => {
   const a = el.dataset.act;
   if (a === 'tab' || a === 'go') go({ name: el.dataset.v });
   else if (a === 'open') openEntry(logicalDay(), el.dataset.slot);
-  else if (a === 'field') { draft.active = el.dataset.f; draft.fresh = !!draft[draft.active]; render(); }
+  else if (a === 'field') { draft.justActive = draft.active !== el.dataset.f; draft.active = el.dataset.f; draft.fresh = !!draft[draft.active]; render(); }
   else if (a === 'key') press(el.dataset.k);
   else if (a === 'save') saveEntry();
   else if (a === 'delete') {
@@ -758,12 +796,15 @@ document.addEventListener('click', (ev) => {
   else if (a === 'note') {
     const e = db.entries[view.key]; const t = el.dataset.t;
     e.notes = e.notes || [];
-    e.notes = e.notes.includes(t) ? e.notes.filter((x) => x !== t) : [...e.notes, t];
-    save(); render();
+    const on = !e.notes.includes(t);
+    e.notes = on ? [...e.notes, t] : e.notes.filter((x) => x !== t);
+    save();
+    el.setAttribute('aria-pressed', String(on));
+    el.textContent = (on ? '✓ ' : '') + t;
   }
-  else if (a === 'week') go({ name: 'week', offset: Math.min(0, (view.offset || 0) + +el.dataset.d) });
-  else if (a === 'range') go({ name: 'trend', range: +el.dataset.n });
-  else if (a === 'rrange') go({ name: 'report', range: +el.dataset.n });
+  else if (a === 'week') go({ name: 'week', offset: Math.min(0, (view.offset || 0) + +el.dataset.d), dir: +el.dataset.d }, 'soft');
+  else if (a === 'range') go({ name: 'trend', range: +el.dataset.n, prev: view.range || 14 }, 'soft');
+  else if (a === 'rrange') go({ name: 'report', range: +el.dataset.n, prev: view.range || 30 }, 'soft');
   else if (a === 'print') window.print();
   else if (a === 'backup') sendBackup();
   else if (a === 'restore') restoreFrom(document.getElementById('restoreText').value);
@@ -778,9 +819,14 @@ document.addEventListener('click', (ev) => {
     const t = document.getElementById('scanText').value;
     scan.rawText = t; scan.rows = parseList(t); scan.phase = 'review'; go({ name: 'scan' });
   }
-  else if (a === 'scanok') { const r = scanRow(el.dataset.r); r.ok = !r.ok; render(); }
+  else if (a === 'scanok') { const r = scanRow(el.dataset.r); r.ok = !r.ok; scan.justOk = r.ok ? r.id : null; render(); }
   else if (a === 'scanall') { scan.rows.forEach((r) => { if (!rowProblem(r) && !rowDuplicate(r)) r.ok = true; }); render(); }
-  else if (a === 'scandel') { scan.rows = scan.rows.filter((r) => r.id !== +el.dataset.r); render(); }
+  else if (a === 'scandel') {
+    const card = el.closest('.scanrow'); const id = +el.dataset.r;
+    card.style.maxHeight = `${card.offsetHeight}px`; void card.offsetHeight;
+    card.classList.add('collapse');
+    setTimeout(() => { scan.rows = scan.rows.filter((r) => r.id !== id); render(); }, reduceMotion() ? 0 : 280);
+  }
   else if (a === 'scanadd') {
     const last = scan.rows[scan.rows.length - 1];
     scan.rows.push({ id: scan.nextId++, source: '', day: last ? last.day : logicalDay(), slot: 'morgen', time: '', sys: '', dia: '', pulse: '', ok: false });
@@ -822,5 +868,5 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && ['home', 'week', 'trend'].includes(view.name)) render();
 });
 
-render();
+render('screen');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
