@@ -259,10 +259,6 @@ function render(mode = '') {
 }
 
 /* ---------- Heute ---------- */
-function daysSinceBackup() {
-  if (!db.lastBackup) return Infinity;
-  return Math.floor((Date.now() - new Date(db.lastBackup).getTime()) / 86400000);
-}
 function viewHome() {
   const now = new Date();
   const day = logicalDay(now);
@@ -291,15 +287,6 @@ function viewHome() {
       <span class="right small" style="font-size:17px">${right}</span></button>`;
   }).join('');
 
-  const count = Object.keys(db.entries).length;
-  const since = daysSinceBackup();
-  let banner = '';
-  if (count > 0 && since >= 14) {
-    const txt = since === Infinity ? 'Die Werte wurden noch nie gesichert.' : `Letzte Sicherung vor ${since} Tagen.`;
-    banner = `<div class="card stack" style="border-color:#E8C07A;background:#FFF8EA">
-      <div class="row">${svg('mail', 26)}<b>${txt}</b></div>
-      <button type="button" class="btn secondary" data-act="backup">${svg('share', 22, 2.2)}Jetzt sichern</button></div>`;
-  }
 
   return `
   <div class="row between" style="align-items:flex-start">
@@ -310,8 +297,7 @@ function viewHome() {
     </div>
     <button type="button" class="round" data-act="go" data-v="settings" aria-label="Einstellungen und Sicherung">${svg('gear', 26)}</button>
   </div>
-  <div class="stack" style="gap:12px">${cards}</div>
-  ${banner}`;
+  <div class="stack" style="gap:12px">${cards}</div>`;
 }
 
 /* ---------- Wert eintippen ---------- */
@@ -507,7 +493,7 @@ function viewWeek() {
     <span class="row" style="gap:6px"><span class="chip erhoeht">↑</span>leicht erhöht</span>
     <span class="row" style="gap:6px"><span class="chip hoch">!</span>hoch</span>
   </div>
-  <button type="button" class="btn secondary" data-act="scan" style="font-size:18px;min-height:52px">${svg('cam', 22, 2.2)}Alte Liste per Foto einlesen</button>`;
+`;
 }
 function overviewGo(patch, mode = 'soft') {
   const cur = tabViews.week;
@@ -530,9 +516,9 @@ function overviewMode(mode) {
 
 /* ---------- Kalender zum Auswählen einer Woche bzw. eines Monats ---------- */
 let picker = null;
-function openPicker() {
-  const p = overviewPeriod(tabViews.week);
-  picker = { mode: p.mode, y: p.start.getFullYear(), m: p.start.getMonth(), sel: ymd(p.start) };
+function openPicker(state) {
+  if (!state) { const p = overviewPeriod(tabViews.week); state = { mode: p.mode, y: p.start.getFullYear(), m: p.start.getMonth(), sel: ymd(p.start) }; }
+  picker = state;
   const bg = document.createElement('div');
   bg.id = 'picker'; bg.className = 'sheet-bg';
   bg.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"></div>';
@@ -554,7 +540,30 @@ function renderPicker() {
   if (!sheet || !picker) return;
   const today = logicalDay(); const t = parseYmd(today);
   let body, title, label, nextOk;
-  if (picker.mode === 'week') {
+  let foot = '<div class="small" style="text-align:center">Ein Punkt bedeutet: An diesem Tag gibt es Werte.</div>';
+  if (picker.mode === 'range') {
+    title = 'Zeitraum wählen';
+    label = `${MONTHS[picker.m]} ${picker.y}`;
+    nextOk = picker.y < t.getFullYear() || (picker.y === t.getFullYear() && picker.m < t.getMonth());
+    const first = new Date(picker.y, picker.m, 1);
+    const lead = (first.getDay() + 6) % 7;
+    const len = new Date(picker.y, picker.m + 1, 0).getDate();
+    const lo = picker.a, hi = picker.b || picker.a;
+    let cells = '<span></span>'.repeat(lead);
+    for (let i = 1; i <= len; i++) {
+      const d = new Date(picker.y, picker.m, i); const dy = ymd(d);
+      const cls = [dy === today ? 'is-today' : '', dy > lo && dy < hi ? 'in' : '', dy === lo || dy === hi ? 'end' : '',
+        dy === lo && hi > lo ? 'first' : '', dy === hi && hi > lo ? 'last' : ''].join(' ');
+      cells += `<button type="button" class="cal-day ${cls}" data-act="pickday" data-at="${dy}" ${dy > today ? 'disabled' : ''}>${i}${hasValues(dy) ? '<i></i>' : ''}</button>`;
+    }
+    body = `<div class="cal-h">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => `<span>${d}</span>`).join('')}</div><div class="cal-grid">${cells}</div>`;
+    const sel = picker.b
+      ? `<b>${dmy(parseYmd(picker.a))} – ${dmy(parseYmd(picker.b))}</b>`
+      : `<b>Ab ${dmy(parseYmd(picker.a))}</b> · jetzt den letzten Tag antippen`;
+    foot = `<div style="text-align:center;font-size:17px">${sel}</div>
+      <div class="small" style="text-align:center">Ersten und letzten Tag antippen. Ein Punkt bedeutet: An diesem Tag gibt es Werte.</div>
+      <button type="button" class="btn" data-act="pickapply" ${picker.b ? '' : 'disabled'}>${svg('check', 24, 2.5)}Übernehmen</button>`;
+  } else if (picker.mode === 'week') {
     title = 'Woche wählen';
     label = `${MONTHS[picker.m]} ${picker.y}`;
     nextOk = picker.y < t.getFullYear() || (picker.y === t.getFullYear() && picker.m < t.getMonth());
@@ -592,7 +601,7 @@ function renderPicker() {
       <button type="button" class="round" data-act="picknav" data-d="1" aria-label="Weiter" ${nextOk ? '' : 'disabled style="opacity:.35"'}>${svg('next', 22, 2.5)}</button>
     </div>
     ${body}
-    <div class="small" style="text-align:center">Ein Punkt bedeutet: An diesem Tag gibt es Werte.</div>`;
+    ${foot}`;
 }
 
 function average(list) {
@@ -606,16 +615,6 @@ function average(list) {
 }
 
 /* ---------- Verlauf ---------- */
-function daily(n) {
-  const today = parseYmd(logicalDay());
-  const out = [];
-  for (let i = n - 1; i >= 0; i--) {
-    const day = ymd(addDays(today, -i));
-    const list = SLOTS.map((s) => db.entries[keyOf(day, s.id)]).filter(Boolean);
-    out.push({ day, avg: average(list), list });
-  }
-  return out;
-}
 function chartSvg(days) {
   const W = 350, H = 200, x0 = 40, x1 = 342;
   const vals = days.filter((d) => d.avg);
@@ -643,13 +642,47 @@ function chartSvg(days) {
     <g clip-path="url(#reveal)">${line('sys', '#1D4E89', false)}${line('dia', '#C2610F', true)}</g>
   </svg>`;
 }
+function dailyRange(from, to) {
+  const out = [];
+  for (let d = parseYmd(from); ymd(d) <= to; d = addDays(d, 1)) {
+    const day = ymd(d);
+    const list = SLOTS.map((s) => db.entries[keyOf(day, s.id)]).filter(Boolean);
+    out.push({ day, avg: average(list), list });
+  }
+  return out;
+}
+// Zeitraum im Verlauf: view.from/view.to (JJJJ-MM-TT), ohne Angabe die letzten 14 Tage
+function trendRange(v) {
+  const today = logicalDay();
+  let to = v.to || today, from = v.from || ymd(addDays(parseYmd(to), -13));
+  if (from > to) [from, to] = [to, from];
+  return [from, to];
+}
+function trendPreset(from, to) {
+  const today = logicalDay();
+  if (to !== today) return 0;
+  return [14, 30, 90].find((n) => from === ymd(addDays(parseYmd(today), -(n - 1)))) || 0;
+}
+function rangeLabel(from, to) {
+  const a = parseYmd(from), b = parseYmd(to);
+  const yearNow = parseYmd(logicalDay()).getFullYear();
+  const yr = (d) => (d.getFullYear() !== yearNow ? ` ${d.getFullYear()}` : '');
+  if (from === to) return `${a.getDate()}. ${MONTHS[a.getMonth()]}${yr(a)}`;
+  if (a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()) return `${a.getDate()}. – ${b.getDate()}. ${MONTHS[b.getMonth()]}${yr(b)}`;
+  const sameYear = a.getFullYear() === b.getFullYear();
+  return `${a.getDate()}. ${MONTHS[a.getMonth()].slice(0, 3)}.${sameYear ? '' : ' ' + a.getFullYear()} – ${b.getDate()}. ${MONTHS[b.getMonth()].slice(0, 3)}.${sameYear ? yr(b) : ' ' + b.getFullYear()}`;
+}
 function viewTrend() {
-  const n = view.range || 14;
-  const days = daily(n);
+  const [from, to] = trendRange(view);
+  const n = trendPreset(from, to);
+  const days = dailyRange(from, to);
   const avg = average(days.flatMap((d) => d.list));
   return `
   <h1>Verlauf</h1>
   ${segHtml([[14, '14 Tage'], [30, '30 Tage'], [90, '3 Monate']], n, view.prev, 'range')}
+  <button type="button" class="period" data-act="tpick" aria-label="Zeitraum im Kalender wählen" style="margin-top:-6px">
+    <span class="period-l">${rangeLabel(from, to)}${svg('down', 18, 2.6)}</span>
+    <span class="small" style="font-size:16px">${days.length} ${days.length === 1 ? 'Tag' : 'Tage'} · im Kalender wählen</span></button>
   <div class="card stack" style="padding:14px 6px;align-items:center">
     ${avg ? chartSvg(days) : '<div class="sub" style="padding:40px 10px;text-align:center">Noch keine Werte in diesem Zeitraum.</div>'}
     <div class="row" style="flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:15px">
@@ -1263,7 +1296,7 @@ document.addEventListener('click', (ev) => {
   else if (a === 'pickclose') closePicker();
   else if (a === 'picknav') {
     const d = +el.dataset.d;
-    if (picker.mode === 'week') { const x = new Date(picker.y, picker.m + d, 1); picker.y = x.getFullYear(); picker.m = x.getMonth(); }
+    if (picker.mode !== 'month') { const x = new Date(picker.y, picker.m + d, 1); picker.y = x.getFullYear(); picker.m = x.getMonth(); }
     else picker.y += d;
     renderPicker();
   }
@@ -1272,7 +1305,26 @@ document.addEventListener('click', (ev) => {
     closePicker();
     overviewGo({ at, dir: at < ymd(cur.start) ? -1 : at > ymd(cur.start) ? 1 : 0 });
   }
-  else if (a === 'range') go({ name: 'trend', range: +el.dataset.n, prev: tabViews.trend.range || 14 }, 'soft');
+  else if (a === 'range') {
+    const today = logicalDay();
+    go({ name: 'trend', to: today, from: ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), prev: trendPreset(...trendRange(tabViews.trend)) }, 'soft');
+  }
+  else if (a === 'tpick') {
+    const [from, to] = trendRange(tabViews.trend); const b = parseYmd(to);
+    openPicker({ mode: 'range', y: b.getFullYear(), m: b.getMonth(), a: from, b: to, step: 0 });
+  }
+  else if (a === 'pickday') {
+    const d = el.dataset.at;
+    if (picker.step === 0) { picker.a = d; picker.b = null; picker.step = 1; }
+    else { if (d < picker.a) { picker.b = picker.a; picker.a = d; } else picker.b = d; picker.step = 0; }
+    renderPicker();
+  }
+  else if (a === 'pickapply') {
+    const { a: from, b: to } = picker;
+    if (!from || !to) return;
+    closePicker();
+    go({ name: 'trend', from, to, prev: trendPreset(...trendRange(tabViews.trend)) }, 'soft');
+  }
   else if (a === 'rrange') {
     const today = logicalDay();
     go({ name: 'report', to: today, from: ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), prev: reportPreset(...reportRange(view)) }, 'soft');
