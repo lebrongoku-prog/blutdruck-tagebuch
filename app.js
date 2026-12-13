@@ -559,15 +559,17 @@ function reportPreset(from, to) {
   if (to !== today) return 0;
   return [30, 90].find((n) => from === ymd(addDays(parseYmd(today), -(n - 1)))) || 0;
 }
-function reportParts(from, to, prev) {
+function reportData(from, to) {
   const days = [];
   for (let d = parseYmd(to); ymd(d) >= from; d = addDays(d, -1)) {
     const day = ymd(d);
     const list = SLOTS.map((s) => db.entries[keyOf(day, s.id)]).filter(Boolean);
     if (list.length) days.push({ day, list });
   }
-  const avg = average(days.flatMap((d) => d.list));
-  const count = days.reduce((a, d) => a + d.list.length, 0);
+  return { days, avg: average(days.flatMap((d) => d.list)), count: days.reduce((a, d) => a + d.list.length, 0) };
+}
+function reportParts(from, to, prev) {
+  const { days, avg, count } = reportData(from, to);
   const rows = days.map((d) => {
     const dt = parseYmd(d.day);
     return SLOTS.map((s) => {
@@ -602,8 +604,8 @@ function viewReport() {
     </div>
     <div class="stack" id="repBody">${p.body}</div>
   </div>
-  <div class="hint no-print">Tipp: Auf «Drucken / PDF» tippen. Im nächsten Fenster oben auf das Teilen-Symbol tippen, dann lässt sich der Bericht als PDF per Mail oder WhatsApp senden.</div>
-  <button type="button" class="btn no-print" data-act="print">${svg('print', 24, 2.2)}Drucken / PDF</button>`;
+  <div class="hint no-print">Auf «Als PDF teilen» tippen. Im Menü, das sich öffnet, <b>Drucken</b>, <b>Mail</b>, <b>WhatsApp</b> oder <b>In Dateien sichern</b> wählen.</div>
+  <button type="button" class="btn no-print" data-act="pdf">${svg('share', 24, 2.2)}Als PDF teilen</button>`;
 }
 // Nach Eingabe im Datumsfeld nur Kopfzeile, Auswahl und Tabelle neu zeichnen. Die Datumsfelder
 // selbst bleiben stehen, sonst schliesst sich auf dem iPhone die Datumsauswahl.
@@ -617,6 +619,132 @@ function updateReportDates() {
   document.getElementById('repHead').textContent = p.head;
   document.getElementById('repSeg').innerHTML = p.seg;
   document.getElementById('repBody').innerHTML = p.body;
+}
+
+/* ---------- Bericht als PDF (direkt auf dem iPhone erzeugt, ohne fremden Dienst) ----------
+   Aus der Home-Bildschirm-App lässt sich auf dem iPhone kein Druckdialog öffnen (window.print
+   tut dort nichts). Deshalb baut die App die PDF-Datei selbst und gibt sie ans Teilen-Menü;
+   dort gibt es «Drucken», «Mail», «WhatsApp» und «In Dateien sichern». */
+const HELV_W = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+const WIN_ANSI = { '€': 0x80, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '↑': 0x5E };
+function pdfChars(t) {
+  let out = '';
+  for (const ch of String(t)) {
+    const c = ch.codePointAt(0);
+    const b = WIN_ANSI[ch] ?? (c < 256 ? c : 63);
+    const x = String.fromCharCode(b);
+    out += x === '\\' || x === '(' || x === ')' ? '\\' + x : x;
+  }
+  return out;
+}
+function pdfWidth(t, size, bold) {
+  let w = 0;
+  for (const ch of String(t)) { const c = ch.codePointAt(0); w += c >= 32 && c <= 126 ? HELV_W[c - 32] : 556; }
+  return w * size / 1000 * (bold ? 1.08 : 1);
+}
+function pdfFit(t, size, max, bold) {
+  t = String(t || '');
+  if (pdfWidth(t, size, bold) <= max) return t;
+  while (t && pdfWidth(t + '…', size, bold) > max) t = t.slice(0, -1);
+  return t + '…';
+}
+// Text in Zeilen umbrechen, die höchstens «max» Punkte breit sind
+function pdfWrap(t, size, max) {
+  const lines = []; let cur = '';
+  String(t || '').split(/\s+/).filter(Boolean).forEach((w) => {
+    const next = cur ? cur + ' ' + w : w;
+    if (pdfWidth(next, size) <= max) { cur = next; return; }
+    if (cur) lines.push(cur);
+    cur = pdfWidth(w, size) <= max ? w : pdfFit(w, size, max);
+  });
+  if (cur) lines.push(cur);
+  return lines;
+}
+function buildReportPdf(from, to) {
+  const { days, avg, count } = reportData(from, to);
+  const g = db.settings;
+  const W = 595, H = 842, L = 50, R = 545;
+  const pages = []; let ops = []; let y = 0;
+  const text = (x, yy, t, size = 10, bold = false, rgb = '0.12 0.14 0.16') =>
+    ops.push(`BT ${rgb} rg /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${pdfChars(t)}) Tj ET`);
+  const line = (x1, y1, x2, y2, grey = 0.82, w = 0.6) => ops.push(`${grey} G ${w} w ${x1} ${y1.toFixed(1)} m ${x2} ${y2.toFixed(1)} l S`);
+  const cols = [[L, 'Datum'], [148, 'Tageszeit'], [232, 'Wert'], [292, 'Puls'], [332, 'Bereich'], [418, 'Notiz']];
+  const head = () => {
+    ops.push(`0.93 g ${L} ${(y - 6).toFixed(1)} ${R - L} 20 re f`);
+    cols.forEach(([x, t]) => text(x + 4, y, t, 9.5, true, '0.29 0.31 0.35'));
+    y -= 22;
+  };
+  const newPage = () => { if (ops.length) pages.push(ops); ops = []; y = H - 60; };
+
+  newPage();
+  text(L, y, 'Blutdruck-Protokoll', 22, true); y -= 24;
+  text(L, y, `Zeitraum ${dmy(parseYmd(from))} – ${dmy(parseYmd(to))}  ·  erstellt am ${dmy(new Date())}`, 11, false, '0.29 0.31 0.35'); y -= 18;
+  if (avg) { text(L, y, `Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}  ·  ${count} ${count === 1 ? 'Messung' : 'Messungen'}`, 11, true); y -= 16; }
+  text(L, y, `Bereiche: gut unter ${g.goodSys}/${g.goodDia}, leicht erhöht ab ${g.goodSys}/${g.goodDia}, hoch ab ${g.highSys}/${g.highDia} mmHg`, 9.5, false, '0.29 0.31 0.35'); y -= 28;
+  if (!days.length) text(L, y, 'Keine Werte in diesem Zeitraum.', 11);
+  else head();
+  const colors = { gut: '0.12 0.36 0.18', erhoeht: '0.62 0.36 0.02', hoch: '0.70 0.10 0.10' };
+  days.forEach((d) => {
+    const dt = parseYmd(d.day);
+    SLOTS.forEach((s, i) => {
+      const e = db.entries[keyOf(d.day, s.id)];
+      if (!e) return;
+      const notes = pdfWrap((e.notes || []).join(', '), 9.5, R - cols[5][0] - 6);
+      const extra = Math.max(0, notes.length - 1) * 12;
+      if (y - extra < 70) { newPage(); head(); }
+      const r = rate(e);
+      const first = d.list[0] === e;
+      text(cols[0][0] + 4, y, first ? `${WD_SHORT[dt.getDay()]} ${dmy(dt)}` : '', 10, first);
+      text(cols[1][0] + 4, y, `${s.name}${e.time ? ' ' + e.time : ''}`, 10);
+      text(cols[2][0] + 4, y, `${e.sys}/${e.dia}`, 10.5, true);
+      text(cols[3][0] + 4, y, e.pulse ? String(e.pulse) : '–', 10);
+      text(cols[4][0] + 4, y, r.label, 10, r.cls !== 'gut', colors[r.cls]);
+      notes.forEach((n, k) => text(cols[5][0] + 4, y - k * 12, n, 9.5, false, '0.29 0.31 0.35'));
+      const last = d.list[d.list.length - 1] === e;
+      line(L, y - 6 - extra, R, y - 6 - extra, last ? 0.7 : 0.88, last ? 0.8 : 0.4);
+      y -= 19 + extra;
+    });
+  });
+  pages.push(ops);
+
+  // PDF-Objekte zusammensetzen
+  const objs = [];
+  const add = (body) => { objs.push(body); return objs.length; };
+  const catalog = add(''), pagesId = add('');
+  const f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  const kids = [];
+  pages.forEach((po, i) => {
+    const foot = `BT 0.45 0.47 0.5 rg /F1 9 Tf ${L} 32 Td (${pdfChars(`Blutdruck-Tagebuch  ·  Seite ${i + 1} von ${pages.length}`)}) Tj ET`;
+    const stream = [...po, foot].join('\n');
+    const c = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
+  });
+  objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  objs[pagesId - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
+  let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
+  const offsets = [];
+  objs.forEach((o, i) => { offsets.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
+  out += `trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const bytes = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 0xFF;
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+async function shareReportPdf() {
+  const [from, to] = reportRange(view);
+  const name = `Blutdruck-Bericht ${dmy(parseYmd(from))} bis ${dmy(parseYmd(to))}.pdf`;
+  const file = new File([buildReportPdf(from, to)], name, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Blutdruck-Bericht' }); }
+    catch (e) { if (e && e.name !== 'AbortError') toast('Teilen hat nicht geklappt. Bitte nochmals versuchen.'); }
+  } else {
+    // Geräte ohne Teilen-Menü (z. B. Computer): Datei herunterladen
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
 }
 
 /* ---------- App-Version (wie in FitTrack) ---------- */
@@ -1013,7 +1141,7 @@ document.addEventListener('click', (ev) => {
     go({ name: 'report', to: today, from: ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), prev: reportPreset(...reportRange(view)) }, 'soft');
   }
   else if (a === 'update') updateNow();
-  else if (a === 'print') window.print();
+  else if (a === 'pdf') shareReportPdf();
   else if (a === 'backup') sendBackup();
   else if (a === 'restore') restoreFrom(document.getElementById('restoreText').value);
   else if (a === 'scan') startScan();
