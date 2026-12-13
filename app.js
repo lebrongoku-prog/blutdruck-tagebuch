@@ -641,13 +641,15 @@ async function fillVersion() {
 }
 async function updateNow() {
   if (!confirm('Neueste Version laden? Die App startet neu. Alle Messwerte bleiben erhalten.')) return;
+  // Bewusst OHNE Abmelden des Service Workers: Das liess auf dem iPhone eine leere Seite zurück.
+  // Stattdessen die neue Version holen, alte Zwischenspeicher leeren und frisch vom Server laden.
   try {
-    const regs = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(regs.map((r) => r.unregister()));
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) await Promise.race([reg.update(), new Promise((r) => setTimeout(r, 4000))]);
     const keys = await caches.keys();
     await Promise.all(keys.map((k) => caches.delete(k)));
   } catch (e) { /* trotzdem neu laden */ }
-  location.reload();
+  location.replace(location.pathname + '?neu=' + Date.now());
 }
 
 function viewSettings() {

@@ -19,13 +19,37 @@
 <nav id="nav" class="nav" aria-label="Hauptmenü"></nav>
 <div id="toast" class="toast" role="status"></div>
 <script>
-// Falls die App nicht starten kann: Hinweis statt leerer Seite anzeigen
-window.addEventListener('error', function (e) {
-  var app = document.getElementById('app');
-  if (app && !app.children.length) {
-    app.innerHTML = '<h1>Die App konnte nicht starten</h1><p>Bitte Safari schliessen und neu öffnen. Hilft das nicht, das iPhone unter Einstellungen › Allgemein › Softwareupdate aktualisieren.</p><p style="color:#4A5058;font-size:14px">Fehler: ' + String(e.message).replace(/[<>&]/g, '') + '</p>';
+// Notfall-Anzeige statt leerer Seite. Bewusst mit eigenen Farben: Sie muss auch erscheinen,
+// wenn styles.css oder app.js gar nicht geladen werden konnten.
+(function () {
+  function zeigen(grund) {
+    var app = document.getElementById('app');
+    if (!app || app.children.length || document.getElementById('notfall')) return;
+    app.innerHTML = '<div id="notfall" style="font:19px -apple-system,system-ui,sans-serif;color:#1F2328;padding:60px 22px">'
+      + '<h1 style="font-size:28px;margin:0 0 12px">Die App konnte nicht starten</h1>'
+      + '<p>Bitte auf «App reparieren» tippen. Die Messwerte bleiben dabei erhalten.</p>'
+      + '<button type="button" id="reparieren" style="font:inherit;font-weight:700;width:100%;min-height:60px;border:none;border-radius:16px;background:#1D4E89;color:#fff">App reparieren</button>'
+      + '<p style="color:#4A5058;font-size:14px;margin-top:20px">Grund: ' + String(grund).replace(/[<>&]/g, '') + '</p></div>';
+    document.body.style.background = '#F7F5F0';
+    document.getElementById('reparieren').onclick = function () {
+      // Nur die zwischengespeicherten App-Dateien löschen, nie die Messwerte (localStorage)
+      var fertig = function () { location.replace(location.pathname + '?neu=' + Date.now()); };
+      var schritte = [];
+      try { if (navigator.serviceWorker) schritte.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
+      try { if (window.caches) schritte.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (e) {}
+      Promise.all(schritte).then(fertig, fertig);
+      setTimeout(fertig, 3000);
+    };
   }
-});
+  // Fehler im Code
+  window.addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && t.tagName) { if (t.tagName === 'SCRIPT' || t.tagName === 'LINK') zeigen('Datei nicht geladen: ' + (t.src || t.href)); return; }
+    zeigen(e.message || 'unbekannter Fehler');
+  }, true);
+  // Sicherheitsnetz: Steht nach 6 Sekunden noch nichts da, Hinweis zeigen
+  setTimeout(function () { zeigen('Zeitüberschreitung beim Laden'); }, 6000);
+})();
 </script>
 <script src="app.js"></script>
 </body>
