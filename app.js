@@ -1,0 +1,826 @@
+'use strict';
+/* Blutdruck-Tagebuch – alle Daten bleiben auf dem Gerät (localStorage).
+   Sicherung: per Knopfdruck als CSV-Datei über das Teilen-Menü (z. B. per Mail). */
+
+const STORE_KEY = 'blutdruck.v1';
+const SLOTS = [
+  { id: 'morgen', name: 'Morgen', from: 4 },
+  { id: 'mittag', name: 'Mittag', from: 11 },
+  { id: 'abend', name: 'Abend', from: 16 },
+  { id: 'nacht', name: 'Nacht', from: 21 }
+];
+const ICON = {
+  morgen: '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 4v4M5.6 10.6l1.4 1.4M18.4 10.6 17 12"/>',
+  mittag: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  abend: '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 4v5M9.5 6.5 12 9l2.5-2.5"/>',
+  nacht: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  next: '<path d="m9 18 6-6-6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  alert: '<path d="M12 8v5M12 17h.01"/><circle cx="12" cy="12" r="9"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
+  cal: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/>',
+  print: '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+  cam: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4M12 2v13"/>'
+};
+const NOTE_TAGS = ['Tablette genommen', 'Schwindel', 'Kopfweh', 'Aufgeregt', 'Nach Sport'];
+const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+const WD_SHORT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+/* ---------- Hilfsfunktionen ---------- */
+const $app = document.getElementById('app');
+const $nav = document.getElementById('nav');
+const $toast = document.getElementById('toast');
+const svg = (name, size = 26, sw = 2) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const dmy = (d) => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const slotById = (id) => SLOTS.find((s) => s.id === id);
+const keyOf = (day, slot) => `${day}|${slot}`;
+
+// Messungen kurz nach Mitternacht (bis 4 Uhr) zählen noch zur Nacht des Vortags.
+function logicalDay(now = new Date()) { return ymd(now.getHours() < 4 ? addDays(now, -1) : now); }
+function currentSlot(now = new Date()) {
+  const h = now.getHours();
+  if (h < 4) return 'nacht';
+  let s = 'morgen';
+  for (const x of SLOTS) if (h >= x.from) s = x.id;
+  return s;
+}
+
+/* ---------- Speicher ---------- */
+function defaults() { return { goodSys: 130, goodDia: 85, highSys: 140, highDia: 90 }; }
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (d && d.entries) return { entries: d.entries, settings: Object.assign(defaults(), d.settings || {}), lastBackup: d.lastBackup || null };
+  } catch (e) { /* beschädigt: neu beginnen */ }
+  return { entries: {}, settings: defaults(), lastBackup: null };
+}
+let db = load();
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+  catch (e) { toast('Speichern fehlgeschlagen – Speicher voll?'); }
+}
+// iOS bitten, die Daten nicht automatisch zu löschen.
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+function rate(e) {
+  const s = db.settings;
+  if (e.sys >= s.highSys || e.dia >= s.highDia) return { cls: 'hoch', label: 'Hoch', mark: '!' };
+  if (e.sys >= s.goodSys || e.dia >= s.goodDia) return { cls: 'erhoeht', label: 'Leicht erhöht', mark: '↑' };
+  return { cls: 'gut', label: 'Gut', mark: '' };
+}
+function chip(e) {
+  const r = rate(e);
+  const icon = r.cls === 'gut' ? svg('check', 14, 3) : r.cls === 'erhoeht' ? svg('up', 14, 3) : svg('alert', 14, 2.5);
+  return `<span class="chip ${r.cls}">${icon}${r.label}</span>`;
+}
+
+/* ---------- Ansicht / Navigation ---------- */
+let view = { name: 'home' };
+let draft = null;
+
+function go(v) { view = v; render(); window.scrollTo(0, 0); }
+function toast(msg) {
+  $toast.textContent = msg; $toast.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.hidden = true; }, 2600);
+}
+
+function renderNav() {
+  const tabs = [['home', 'Heute', 'home'], ['week', 'Übersicht', 'cal'], ['trend', 'Verlauf', 'chart']];
+  const active = view.name === 'week' ? 'week' : view.name === 'trend' ? 'trend' : view.name === 'home' ? 'home' : '';
+  $nav.innerHTML = tabs.map(([id, label, icon]) =>
+    `<button type="button" data-act="tab" data-v="${id}" ${active === id ? 'aria-current="page"' : ''}>${svg(icon, 28, active === id ? 2.2 : 2)}${label}</button>`).join('');
+}
+
+function render() {
+  const fullScreen = ['entry', 'saved', 'settings', 'report', 'scan'].includes(view.name);
+  document.body.classList.toggle('no-nav', fullScreen);
+  const fn = { home: viewHome, entry: viewEntry, saved: viewSaved, week: viewWeek, trend: viewTrend, settings: viewSettings, report: viewReport, scan: viewScan }[view.name];
+  $app.innerHTML = fn();
+  renderNav();
+}
+
+/* ---------- Heute ---------- */
+function daysSinceBackup() {
+  if (!db.lastBackup) return Infinity;
+  return Math.floor((Date.now() - new Date(db.lastBackup).getTime()) / 86400000);
+}
+function viewHome() {
+  const now = new Date();
+  const day = logicalDay(now);
+  const d = parseYmd(day);
+  const cur = currentSlot(now);
+  const curIdx = SLOTS.findIndex((s) => s.id === cur);
+  const done = SLOTS.filter((s) => db.entries[keyOf(day, s.id)]).length;
+
+  const cards = SLOTS.map((s, i) => {
+    const e = db.entries[keyOf(day, s.id)];
+    const icon = `<span class="slot-icon i-${s.id}">${svg(s.id, 28)}</span>`;
+    if (e) {
+      return `<button type="button" class="slot" data-act="open" data-slot="${s.id}" aria-label="${s.name}: ${e.sys} zu ${e.dia}, ${rate(e).label}. Antippen zum Ändern">
+        ${icon}<span class="stack" style="gap:2px"><span class="slot-name">${s.name}</span><span class="slot-info">${e.time ? `gemessen ${esc(e.time)}` : 'eingelesen'}</span></span>
+        <span class="right"><span class="slot-value">${e.sys}/${e.dia}</span>${chip(e)}</span></button>`;
+    }
+    if (s.id === cur) {
+      return `<div class="card current slot-wrap">
+        <div class="row">${icon}<span class="stack" style="gap:2px"><span class="slot-name">${s.name}</span><span class="slot-info" style="color:var(--accent);font-weight:700">Jetzt dran</span></span></div>
+        <button type="button" class="btn" data-act="open" data-slot="${s.id}">${svg('plus', 26, 2.5)}Jetzt messen</button></div>`;
+    }
+    const info = i < curIdx ? 'nicht gemessen' : `ab ${pad(s.from)}:00 Uhr`;
+    const right = i < curIdx ? 'nachtragen' : 'noch offen';
+    return `<button type="button" class="slot" data-act="open" data-slot="${s.id}" aria-label="${s.name}: ${right}">
+      ${icon}<span class="stack" style="gap:2px"><span class="slot-name">${s.name}</span><span class="slot-info">${info}</span></span>
+      <span class="right small" style="font-size:17px">${right}</span></button>`;
+  }).join('');
+
+  const count = Object.keys(db.entries).length;
+  const since = daysSinceBackup();
+  let banner = '';
+  if (count > 0 && since >= 14) {
+    const txt = since === Infinity ? 'Die Werte wurden noch nie gesichert.' : `Letzte Sicherung vor ${since} Tagen.`;
+    banner = `<div class="card stack" style="border-color:#E8C07A;background:#FFF8EA">
+      <div class="row">${svg('mail', 26)}<b>${txt}</b></div>
+      <button type="button" class="btn secondary" data-act="backup">${svg('share', 22, 2.2)}Jetzt sichern</button></div>`;
+  }
+
+  return `
+  <div class="row between" style="align-items:flex-start">
+    <div class="stack" style="gap:4px">
+      <div class="sub">${WD[d.getDay()]}, ${d.getDate()}. ${MONTHS[d.getMonth()]}</div>
+      <h1>Heute</h1>
+      <div class="sub">${done} von 4 Messungen erledigt</div>
+    </div>
+    <button type="button" class="round" data-act="go" data-v="settings" aria-label="Einstellungen und Sicherung">${svg('gear', 26)}</button>
+  </div>
+  <div class="stack" style="gap:12px">${cards}</div>
+  ${banner}`;
+}
+
+/* ---------- Wert eintippen ---------- */
+function openEntry(day, slot) {
+  const e = db.entries[keyOf(day, slot)];
+  draft = e
+    ? { day, slot, sys: String(e.sys), dia: String(e.dia), pulse: e.pulse ? String(e.pulse) : '', active: 'sys', error: '', existing: true }
+    : { day, slot, sys: '', dia: '', pulse: '', active: 'sys', error: '', existing: false };
+  if (e) draft.fresh = true; // erste Ziffer ersetzt den alten Wert
+  go({ name: 'entry' });
+}
+function advanceIfDone(f, v) {
+  if (f === 'pulse') return false;
+  if (v.length === 3) return true;
+  if (v.length === 2 && f === 'sys' && v[0] >= '3') return true;  // z.B. 95
+  if (v.length === 2 && f === 'dia' && v[0] !== '1') return true; // z.B. 84
+  return false;
+}
+function press(k) {
+  const order = ['sys', 'dia', 'pulse'];
+  const f = draft.active;
+  draft.error = '';
+  if (k === 'del') { draft[f] = draft.fresh ? '' : draft[f].slice(0, -1); draft.fresh = false; }
+  else if (k === 'next') { draft.active = order[Math.min(order.indexOf(f) + 1, 2)]; draft.fresh = !!draft[draft.active]; }
+  else {
+    let v = draft.fresh ? '' : draft[f];
+    draft.fresh = false;
+    if (v.length >= 3) return;
+    v += k; draft[f] = v;
+    if (advanceIfDone(f, v)) { draft.active = order[order.indexOf(f) + 1]; draft.fresh = !!draft[draft.active]; }
+  }
+  render();
+}
+function viewEntry() {
+  const s = slotById(draft.slot);
+  const isToday = draft.day === logicalDay();
+  const d = parseYmd(draft.day);
+  const fields = [['sys', 'Oberer Wert', 'SYS · mmHg'], ['dia', 'Unterer Wert', 'DIA · mmHg'], ['pulse', 'Puls', 'freiwillig · pro Minute']].map(([id, label, hint]) => {
+    const on = draft.active === id; const v = draft[id];
+    const shown = v === '' ? (on ? '_' : '–') : (on && !draft.fresh ? v + '_' : v);
+    return `<button type="button" class="field ${on ? 'active' : ''}" data-act="field" data-f="${id}" aria-label="${label}: ${v || 'leer'}">
+      <span class="lbl"><b>${label}</b><span>${hint}</span></span><span class="val">${shown}</span></button>`;
+  }).join('');
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'next'].map((k) => {
+    if (k === 'del') return `<button type="button" class="key fn" data-act="key" data-k="del" aria-label="Letzte Ziffer löschen">Löschen</button>`;
+    if (k === 'next') return `<button type="button" class="key fn" data-act="key" data-k="next" aria-label="Nächstes Feld">Weiter</button>`;
+    return `<button type="button" class="key" data-act="key" data-k="${k}">${k}</button>`;
+  }).join('');
+  const ready = draft.sys && draft.dia;
+  return `
+  <button type="button" class="back" data-act="go" data-v="home">${svg('back', 22, 2.5)}Zurück</button>
+  <div class="stack" style="gap:2px">
+    <h1 style="font-size:32px">${s.name} ${draft.existing ? 'ändern' : 'messen'}</h1>
+    <div class="sub">${isToday ? 'Heute' : `${WD[d.getDay()]}, ${dmy(d)}`} · Zahlen vom Messgerät abtippen</div>
+  </div>
+  <div class="stack">${fields}</div>
+  ${draft.error ? `<div class="error" role="alert">${esc(draft.error)}</div>` : ''}
+  <div class="keypad">${keys}</div>
+  <button type="button" class="btn" data-act="save" ${ready ? '' : 'disabled'}>${svg('check', 26, 2.5)}Speichern</button>
+  ${draft.existing ? '<button type="button" class="btn danger" data-act="delete">Diese Messung löschen</button>' : ''}`;
+}
+function saveEntry() {
+  const sys = +draft.sys, dia = +draft.dia, pulse = draft.pulse ? +draft.pulse : null;
+  if (sys < 60 || sys > 260) draft.error = 'Der obere Wert sieht ungewöhnlich aus. Bitte prüfen.';
+  else if (dia < 30 || dia > 160) draft.error = 'Der untere Wert sieht ungewöhnlich aus. Bitte prüfen.';
+  else if (dia >= sys) draft.error = 'Der untere Wert muss kleiner sein als der obere.';
+  else if (pulse !== null && (pulse < 30 || pulse > 220)) draft.error = 'Der Puls sieht ungewöhnlich aus. Bitte prüfen.';
+  if (draft.error) { render(); return; }
+  const k = keyOf(draft.day, draft.slot);
+  const old = db.entries[k];
+  db.entries[k] = { sys, dia, pulse, time: old ? old.time : hm(new Date()), notes: old ? old.notes || [] : [] };
+  save();
+  go({ name: 'saved', key: k });
+}
+
+/* ---------- Gespeichert ---------- */
+function viewSaved() {
+  const e = db.entries[view.key];
+  if (!e) return viewHome();
+  const [day, slot] = view.key.split('|');
+  const r = rate(e);
+  const text = {
+    gut: 'Der Wert liegt im grünen Bereich.',
+    erhoeht: 'Kein Grund zur Sorge. Bleibt es über mehrere Tage so, mit der Ärztin besprechen.',
+    hoch: 'Nach 5 Minuten Ruhe nochmals messen. Bleibt er hoch, die Arztpraxis anrufen.'
+  }[r.cls];
+  const icon = r.cls === 'gut' ? 'check' : r.cls === 'erhoeht' ? 'up' : 'alert';
+  const d = parseYmd(day);
+  const tags = NOTE_TAGS.map((t) => {
+    const on = (e.notes || []).includes(t);
+    return `<button type="button" class="tag" data-act="note" data-t="${esc(t)}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(t)}</button>`;
+  }).join('');
+  return `
+  <div class="stack" style="align-items:center;text-align:center;padding-top:16px">
+    <div style="width:84px;height:84px;border-radius:42px;background:var(--good);color:#fff;display:flex;align-items:center;justify-content:center">${svg('check', 46, 3)}</div>
+    <h1>Gespeichert</h1>
+    <div class="sub">${slotById(slot).name} · ${WD[d.getDay()]}${e.time ? `, ${esc(e.time)} Uhr` : ''}</div>
+  </div>
+  <div class="card stack" style="gap:14px">
+    <div class="grid3" style="text-align:center">
+      <div><div class="small">Oben</div><div style="font-size:34px;font-weight:700">${e.sys}</div></div>
+      <div><div class="small">Unten</div><div style="font-size:34px;font-weight:700">${e.dia}</div></div>
+      <div><div class="small">Puls</div><div style="font-size:34px;font-weight:700">${e.pulse || '–'}</div></div>
+    </div>
+    <div class="verdict ${r.cls}">${svg(icon, 24, 2.4)}<div><b>${r.label}</b><span style="font-size:16px">${text}</span></div></div>
+  </div>
+  <div class="stack">
+    <h2>Notiz dazu? <span style="font-weight:400;color:var(--muted)">(freiwillig)</span></h2>
+    <div class="tags">${tags}</div>
+  </div>
+  <button type="button" class="btn" data-act="go" data-v="home">Fertig</button>`;
+}
+
+/* ---------- Woche ---------- */
+function weekStart(offset) {
+  const t = parseYmd(logicalDay());
+  const monday = addDays(t, -((t.getDay() + 6) % 7));
+  return addDays(monday, offset * 7);
+}
+function viewWeek() {
+  const off = view.offset || 0;
+  const start = weekStart(off);
+  const end = addDays(start, 6);
+  const today = logicalDay();
+  const all = [];
+  let rows = '';
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(start, i); const day = ymd(d);
+    const cells = SLOTS.map((s) => {
+      const e = db.entries[keyOf(day, s.id)];
+      if (!e) return `<td><span class="small" aria-label="keine Messung">–</span></td>`;
+      all.push(e);
+      const r = rate(e);
+      return `<td><span class="c ${r.cls}" aria-label="${e.sys} zu ${e.dia}, ${r.label}">${r.mark}${e.sys}/${e.dia}</span></td>`;
+    }).join('');
+    rows += `<tr class="${day === today ? 'today' : ''}"><th scope="row"><span class="dayname" style="${day === today ? 'color:var(--accent)' : ''}">${WD_SHORT[d.getDay()]}</span><span class="daynum">${d.getDate()}.</span></th>${cells}</tr>`;
+  }
+  const avg = average(all);
+  const range = start.getMonth() === end.getMonth()
+    ? `${start.getDate()}. – ${end.getDate()}. ${MONTHS[end.getMonth()]}`
+    : `${start.getDate()}. ${MONTHS[start.getMonth()].slice(0, 3)}. – ${end.getDate()}. ${MONTHS[end.getMonth()].slice(0, 3)}.`;
+  return `
+  <h1>Übersicht</h1>
+  <div class="row between">
+    <button type="button" class="round" data-act="week" data-d="-1" aria-label="Vorherige Woche">${svg('back', 22, 2.5)}</button>
+    <div style="text-align:center"><div style="font-size:20px;font-weight:700">${range}</div>
+      <div class="small" style="font-size:16px">${avg ? `Ø ${avg.sys}/${avg.dia}${avg.pulse ? ` · Puls ${avg.pulse}` : ''}` : 'Noch keine Werte'}</div></div>
+    <button type="button" class="round" data-act="week" data-d="1" aria-label="Nächste Woche" ${off >= 0 ? 'disabled style="opacity:.35"' : ''}>${svg('next', 22, 2.5)}</button>
+  </div>
+  <table class="wk">
+    <thead><tr><th scope="col" style="width:14%;text-align:left;padding-left:10px">Tag</th>${SLOTS.map((s) => `<th scope="col" style="width:21.5%">${s.name}</th>`).join('')}</tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <div class="row" style="flex-wrap:wrap;gap:8px 14px;font-size:15px">
+    <span class="row" style="gap:6px"><span class="chip gut">${svg('check', 14, 3)}</span>gut</span>
+    <span class="row" style="gap:6px"><span class="chip erhoeht">↑</span>leicht erhöht</span>
+    <span class="row" style="gap:6px"><span class="chip hoch">!</span>hoch</span>
+  </div>
+  <button type="button" class="btn secondary" data-act="scan" style="font-size:18px;min-height:52px">${svg('cam', 22, 2.2)}Alte Liste per Foto einlesen</button>`;
+}
+function average(list) {
+  if (!list.length) return null;
+  const p = list.filter((e) => e.pulse);
+  return {
+    sys: Math.round(list.reduce((a, e) => a + e.sys, 0) / list.length),
+    dia: Math.round(list.reduce((a, e) => a + e.dia, 0) / list.length),
+    pulse: p.length ? Math.round(p.reduce((a, e) => a + e.pulse, 0) / p.length) : null
+  };
+}
+
+/* ---------- Verlauf ---------- */
+function daily(n) {
+  const today = parseYmd(logicalDay());
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const day = ymd(addDays(today, -i));
+    const list = SLOTS.map((s) => db.entries[keyOf(day, s.id)]).filter(Boolean);
+    out.push({ day, avg: average(list), list });
+  }
+  return out;
+}
+function chartSvg(days) {
+  const W = 350, H = 200, x0 = 40, x1 = 342;
+  const vals = days.filter((d) => d.avg);
+  let lo = 60, hi = 160;
+  vals.forEach((d) => { lo = Math.min(lo, d.avg.dia - 5); hi = Math.max(hi, d.avg.sys + 5); });
+  lo = Math.floor(lo / 20) * 20; hi = Math.ceil(hi / 20) * 20;
+  const X = (i) => (x0 + (days.length === 1 ? 0 : i * (x1 - x0) / (days.length - 1))).toFixed(1);
+  const Y = (v) => (12 + (hi - v) * (H - 30) / (hi - lo)).toFixed(1);
+  const g = db.settings;
+  let grid = '';
+  for (let v = lo; v <= hi; v += 20) grid += `<line x1="36" x2="344" y1="${Y(v)}" y2="${Y(v)}" stroke="#E2DED5"/><text x="30" y="${+Y(v) + 5}" text-anchor="end" font-size="13" fill="#4A5058">${v}</text>`;
+  const line = (key, color, dash) => {
+    let segs = [], cur = [];
+    days.forEach((d, i) => { if (d.avg) cur.push(`${X(i)},${Y(d.avg[key])}`); else if (cur.length) { segs.push(cur); cur = []; } });
+    if (cur.length) segs.push(cur);
+    const dots = days.length <= 31 ? days.map((d, i) => d.avg ? `<circle cx="${X(i)}" cy="${Y(d.avg[key])}" r="3.5" fill="${color}"/>` : '').join('') : '';
+    return segs.map((s) => `<polyline points="${s.join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round" ${dash ? 'stroke-dasharray="7 4"' : ''}/>`).join('') + dots;
+  };
+  const top = Math.min(Math.max(+Y(g.goodSys), 12), H - 18);
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Verlauf der Tagesdurchschnitte">
+    <rect x="36" y="${top}" width="308" height="${(H - 18 - top).toFixed(1)}" fill="#E3F1E6"/>
+    ${grid}
+    <line x1="36" x2="344" y1="${top}" y2="${top}" stroke="#1E5B2E" stroke-width="1.5" stroke-dasharray="5 4"/>
+    ${line('sys', '#1D4E89', false)}${line('dia', '#C2610F', true)}
+  </svg>`;
+}
+function viewTrend() {
+  const n = view.range || 14;
+  const days = daily(n);
+  const avg = average(days.flatMap((d) => d.list));
+  const seg = [[14, '14 Tage'], [30, '30 Tage'], [90, '3 Monate']].map(([v, l]) =>
+    `<button type="button" data-act="range" data-n="${v}" aria-pressed="${n === v}">${l}</button>`).join('');
+  return `
+  <h1>Verlauf</h1>
+  <div class="seg" role="group" aria-label="Zeitraum">${seg}</div>
+  <div class="card stack" style="padding:14px 6px;align-items:center">
+    ${avg ? chartSvg(days) : '<div class="sub" style="padding:40px 10px;text-align:center">Noch keine Werte in diesem Zeitraum.</div>'}
+    <div class="row" style="flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:15px">
+      <span class="row" style="gap:6px"><svg width="22" height="8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke="#1D4E89" stroke-width="3"/></svg>Oberer Wert</span>
+      <span class="row" style="gap:6px"><svg width="22" height="8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke="#C2610F" stroke-width="3" stroke-dasharray="7 4"/></svg>Unterer Wert</span>
+      <span class="row" style="gap:6px"><span style="width:16px;height:12px;background:#E3F1E6;border-top:2px dashed #1E5B2E" aria-hidden="true"></span>Zielbereich</span>
+    </div>
+  </div>
+  <div class="grid3">
+    <div class="stat"><span class="small">Ø Oben</span><b>${avg ? avg.sys : '–'}</b><span class="small">mmHg</span></div>
+    <div class="stat"><span class="small">Ø Unten</span><b>${avg ? avg.dia : '–'}</b><span class="small">mmHg</span></div>
+    <div class="stat"><span class="small">Ø Puls</span><b>${avg && avg.pulse ? avg.pulse : '–'}</b><span class="small">pro Min.</span></div>
+  </div>
+  <button type="button" class="btn" data-act="go" data-v="report">${svg('print', 24, 2.2)}Bericht für die Ärztin</button>
+  <button type="button" class="btn secondary" data-act="backup">${svg('share', 24, 2.2)}Sicherung senden</button>`;
+}
+
+/* ---------- Bericht (drucken / als PDF sichern) ---------- */
+function viewReport() {
+  const n = view.range || 30;
+  const days = daily(n).filter((d) => d.list.length).reverse();
+  const avg = average(days.flatMap((d) => d.list));
+  const rows = days.map((d) => {
+    const dt = parseYmd(d.day);
+    return SLOTS.map((s) => {
+      const e = db.entries[keyOf(d.day, s.id)];
+      if (!e) return '';
+      return `<tr><td>${WD_SHORT[dt.getDay()]} ${dmy(dt)}</td><td>${s.name} ${esc(e.time)}</td><td><b>${e.sys}/${e.dia}</b></td><td>${e.pulse || '–'}</td><td>${rate(e).label}</td><td>${esc((e.notes || []).join(', '))}</td></tr>`;
+    }).join('');
+  }).join('');
+  const seg = [[30, '30 Tage'], [90, '3 Monate']].map(([v, l]) =>
+    `<button type="button" data-act="rrange" data-n="${v}" aria-pressed="${n === v}">${l}</button>`).join('');
+  return `
+  <button type="button" class="back no-print" data-act="go" data-v="trend">${svg('back', 22, 2.5)}Zurück</button>
+  <div class="report card stack">
+    <h1 style="font-size:28px">Blutdruck-Protokoll</h1>
+    <div class="sub">Letzte ${n} Tage · erstellt am ${dmy(new Date())}</div>
+    ${avg ? `<div><b>Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}</b> · ${days.reduce((a, d) => a + d.list.length, 0)} Messungen</div>` : ''}
+    <div class="seg no-print" role="group" aria-label="Zeitraum">${seg}</div>
+    ${rows ? `<div style="overflow-x:auto"><table><thead><tr><th>Datum</th><th>Zeit</th><th>Wert</th><th>Puls</th><th>Bereich</th><th>Notiz</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}
+  </div>
+  <div class="hint no-print">Tipp: Auf «Drucken / PDF» tippen. Im nächsten Fenster oben auf das Teilen-Symbol tippen, dann lässt sich der Bericht als PDF per Mail oder WhatsApp senden.</div>
+  <button type="button" class="btn no-print" data-act="print">${svg('print', 24, 2.2)}Drucken / PDF</button>`;
+}
+
+/* ---------- Einstellungen & Sicherung ---------- */
+function viewSettings() {
+  const s = db.settings;
+  const last = db.lastBackup ? `Zuletzt gesendet am ${dmy(new Date(db.lastBackup))}.` : 'Noch nie gesendet.';
+  const num = (id, val) => `<input class="input" id="${id}" data-set="${id}" inputmode="numeric" pattern="[0-9]*" value="${val}" style="text-align:center;font-weight:700" aria-label="${id}">`;
+  return `
+  <button type="button" class="back" data-act="go" data-v="home">${svg('back', 22, 2.5)}Zurück</button>
+  <h1>Einstellungen</h1>
+
+  <section class="card stack">
+    <h2>Sicherung</h2>
+    <div class="small">${last}</div>
+    <button type="button" class="btn" data-act="backup">${svg('share', 24, 2.2)}Sicherung senden</button>
+    <ol class="small" style="margin:0;padding-left:22px;font-size:16px;display:flex;flex-direction:column;gap:4px">
+      <li>Im Menü, das sich öffnet, auf <b>Mail</b> tippen.</li>
+      <li>Bei «An» die ersten Buchstaben des Namens tippen und die Adresse antippen.</li>
+      <li>Auf <b>Senden</b> tippen.</li>
+    </ol>
+    <div class="small">Die Werte sind als Datei angehängt. Diese lässt sich in Excel oder Numbers öffnen.</div>
+  </section>
+
+  <section class="card stack">
+    <h2>Alte Werte per Foto einlesen</h2>
+    <div class="small">Eine Liste mit bisherigen Werten fotografieren. Jede erkannte Zeile wird vor dem Speichern zur Prüfung angezeigt.</div>
+    <button type="button" class="btn secondary" data-act="scan" style="font-size:18px;min-height:52px">${svg('cam', 22, 2.2)}Liste fotografieren</button>
+  </section>
+
+  <section class="card stack">
+    <h2>Werte wiederherstellen</h2>
+    <div class="small">Zum Beispiel auf einem neuen iPhone: In der Sicherungs-Mail die angehängte Datei antippen, «Teilen» und «In Dateien sichern» wählen. Danach hier die Datei auswählen. Bereits vorhandene Werte bleiben unverändert.</div>
+    <label class="btn secondary" style="font-size:18px;min-height:52px">Sicherungsdatei auswählen<input type="file" id="restoreFile" accept=".csv,.txt,text/plain,text/csv" hidden></label>
+    <details>
+      <summary class="small" style="min-height:44px;display:flex;align-items:center;cursor:pointer">Oder Text einfügen</summary>
+      <textarea class="input" id="restoreText" placeholder="Inhalt der Sicherungsdatei hier einfügen"></textarea>
+      <button type="button" class="btn secondary" data-act="restore" style="font-size:18px;min-height:52px;margin-top:8px">Text einlesen</button>
+    </details>
+  </section>
+
+  <section class="card stack">
+    <h2>Grenzwerte</h2>
+    <div class="small">Am besten zusammen mit der Ärztin festlegen.</div>
+    <div class="row between"><span>«Gut» unter</span><span class="row" style="gap:6px;width:180px">${num('goodSys', s.goodSys)}<b>/</b>${num('goodDia', s.goodDia)}</span></div>
+    <div class="row between"><span>«Hoch» ab</span><span class="row" style="gap:6px;width:180px">${num('highSys', s.highSys)}<b>/</b>${num('highDia', s.highDia)}</span></div>
+  </section>
+
+  <div class="small" style="text-align:center">Alle Werte sind nur auf diesem iPhone gespeichert.</div>`;
+}
+
+function backupText() {
+  const order = Object.fromEntries(SLOTS.map((x, i) => [x.id, i]));
+  const keys = Object.keys(db.entries).sort((a, b) => {
+    const [da, sa] = a.split('|'), [dbb, sb] = b.split('|');
+    return da < dbb ? -1 : da > dbb ? 1 : order[sa] - order[sb];
+  });
+  const lines = keys.map((k) => {
+    const [day, slot] = k.split('|'); const e = db.entries[k];
+    return [dmy(parseYmd(day)), slotById(slot).name, e.time, e.sys, e.dia, e.pulse || '', (e.notes || []).join(', ')].join(';');
+  });
+  return {
+    count: keys.length,
+    csv: ['Datum;Tageszeit;Uhrzeit;Oben;Unten;Puls;Notizen', ...lines].join('\r\n')
+  };
+}
+async function sendBackup() {
+  const { count, csv } = backupText();
+  if (!count) { toast('Noch keine Werte zum Sichern.'); return; }
+  const name = `blutdruck-sicherung-${ymd(new Date())}.csv`;
+  // BOM, damit Excel Umlaute richtig anzeigt
+  const file = new File(['\uFEFF' + csv], name, { type: 'text/csv' });
+  const done = () => { db.lastBackup = new Date().toISOString(); save(); render(); };
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: `Blutdruck-Sicherung ${dmy(new Date())}` });
+      done();
+    } catch (e) {
+      if (e && e.name !== 'AbortError') toast('Teilen hat nicht geklappt. Bitte nochmals versuchen.');
+    }
+  } else {
+    // Geräte ohne Teilen-Menü (z. B. Computer): Datei herunterladen
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    done();
+  }
+}
+function restoreFrom(text) {
+  const names = Object.fromEntries(SLOTS.map((s) => [s.name.toLowerCase(), s.id]));
+  const re = /^(\d{2})\.(\d{2})\.(\d{4});([A-Za-z]+);(\d{1,2}:\d{2})?;(\d{2,3});(\d{2,3});(\d{0,3});?(.*)$/;
+  let added = 0, found = 0;
+  text.split(/\r?\n/).forEach((raw) => {
+    const m = raw.trim().replace(/^﻿/, '').match(re);
+    if (!m) return;
+    const slot = names[m[4].toLowerCase()];
+    if (!slot) return;
+    found++;
+    const k = keyOf(`${m[3]}-${m[2]}-${m[1]}`, slot);
+    if (db.entries[k]) return; // vorhandene Werte nicht überschreiben
+    db.entries[k] = { sys: +m[6], dia: +m[7], pulse: m[8] ? +m[8] : null, time: m[5] || '', notes: m[9] ? m[9].split(',').map((t) => t.trim()).filter(Boolean) : [] };
+    added++;
+  });
+  save();
+  if (!found) toast('Keine Werte im Text gefunden.');
+  else toast(added ? `${added} Messungen wiederhergestellt.` : 'Alle Werte waren schon vorhanden.');
+  render();
+}
+
+/* ---------- Alte Liste per Foto einlesen ----------
+   Die Texterkennung (Tesseract.js) läuft auf dem iPhone selbst; das Foto verlässt das Gerät nicht.
+   Nur das Programm zur Texterkennung wird beim ersten Mal aus dem Internet geladen. */
+const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+let scan = null;
+
+function startScan() {
+  if (scan && scan.imgUrl) URL.revokeObjectURL(scan.imgUrl);
+  scan = { phase: 'pick', file: null, imgUrl: '', rows: [], rawText: '', progress: '', error: '', nextId: 1 };
+  go({ name: 'scan' });
+}
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    if (window.Tesseract) return resolve();
+    const s = document.createElement('script');
+    s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('Laden fehlgeschlagen'));
+    document.head.appendChild(s);
+  });
+}
+// Foto verkleinern, in Graustufen umwandeln und Kontrast erhöhen: schneller und genauer.
+function prepareImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const px = ctx.getImageData(0, 0, c.width, c.height); const d = px.data;
+      for (let i = 0; i < d.length; i += 4) {
+        let g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        g = Math.max(0, Math.min(255, (g - 128) * 1.5 + 128));
+        d[i] = d[i + 1] = d[i + 2] = g;
+      }
+      ctx.putImageData(px, 0, 0);
+      resolve(c);
+    };
+    img.onerror = () => reject(new Error('Bild unlesbar'));
+    img.src = url;
+  });
+}
+function setScanProgress(t) { scan.progress = t; const el = document.getElementById('scanProgress'); if (el) el.textContent = t; }
+async function runOcr() {
+  scan.phase = 'reading'; scan.error = ''; render();
+  setScanProgress('Texterkennung wird geladen …');
+  try {
+    await loadScript(TESS_URL);
+    const canvas = await prepareImage(scan.imgUrl);
+    const worker = await Tesseract.createWorker('deu', 1, {
+      logger: (m) => { if (m.status === 'recognizing text') setScanProgress(`Liste wird gelesen … ${Math.round(m.progress * 100)} %`); }
+    });
+    const { data } = await worker.recognize(canvas);
+    await worker.terminate();
+    scan.rawText = data.text;
+    scan.rows = parseList(data.text);
+    scan.phase = 'review';
+  } catch (e) {
+    scan.phase = 'preview';
+    scan.error = 'Das Auslesen hat nicht geklappt. Ist das iPhone mit dem Internet verbunden? Beim ersten Mal wird die Texterkennung geladen.';
+  }
+  render(); window.scrollTo(0, 0);
+}
+
+// Erkennt Zeilen wie «13.12.2026 Morgen 07:40 128/82 68» oder eine Datumszeile mit Werten darunter.
+function parseList(text) {
+  const rows = [];
+  const today = parseYmd(logicalDay());
+  const perDay = {};
+  let curDay = '';
+  const slotWords = [[/morgen|früh|frueh|morg/i, 'morgen'], [/mittag|mitt/i, 'mittag'], [/abend|abd/i, 'abend'], [/nacht|nachts/i, 'nacht']];
+  text.split(/\r?\n/).forEach((raw) => {
+    let line = raw.trim();
+    if (!line) return;
+    // häufige Lesefehler: O statt 0, l/I statt 1 neben Ziffern
+    line = line.replace(/(\d)[Oo]/g, '$10').replace(/[Oo](\d)/g, '0$1').replace(/(\d)[lI]/g, '$11').replace(/[lI](\d)/g, '1$1');
+    let rest = line;
+    const dm = rest.match(/(\d{1,2})\s?[.\-]\s?(\d{1,2})\s?[.\-](?:\s?(\d{4}|\d{2})(?!\d))?/) || rest.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?!\d)/);
+    if (dm) {
+      const dd = +dm[1], mm = +dm[2];
+      if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12) {
+        let yy = dm[3] ? +dm[3] : today.getFullYear();
+        if (yy < 100) yy += 2000;
+        let dt = new Date(yy, mm - 1, dd);
+        if (!dm[3] && dt > today) dt = new Date(yy - 1, mm - 1, dd);
+        curDay = ymd(dt);
+        rest = rest.replace(dm[0], ' ');
+      }
+    }
+    let time = '';
+    const tm = rest.match(/(?<!\d)(\d{1,2})\s?[:h]\s?(\d{2})(?!\d)/);
+    if (tm && +tm[1] < 24 && +tm[2] < 60) { time = `${pad(+tm[1])}:${tm[2]}`; rest = rest.replace(tm[0], ' '); }
+    let slot = '';
+    for (const [re, id] of slotWords) if (re.test(rest)) { slot = id; break; }
+    let sys = null, dia = null, pulse = null;
+    const bp = rest.match(/(?<!\d)(\d{2,3})\s*[\/\\|:\-]\s*(\d{2,3})(?!\d)/);
+    if (bp) { sys = +bp[1]; dia = +bp[2]; rest = rest.replace(bp[0], ' '); }
+    const nums = (rest.match(/(?<!\d)\d{2,3}(?!\d)/g) || []).map(Number);
+    if (sys === null) {
+      // ohne Schrägstrich: drei Zahlen hintereinander, z. B. «128 82 68»
+      const i = nums.findIndex((n, k) => n >= 70 && n <= 260 && nums[k + 1] >= 35 && nums[k + 1] < n);
+      if (i < 0) return; // keine Werte in dieser Zeile (z. B. nur Datum oder Überschrift)
+      sys = nums[i]; dia = nums[i + 1]; nums.splice(0, i + 2);
+    }
+    const p = nums.find((n) => n >= 30 && n <= 220);
+    if (p) pulse = p;
+    if (!slot && time) slot = currentSlot(new Date(2000, 0, 1, +time.slice(0, 2)));
+    if (!slot) { const n = perDay[curDay] || 0; slot = SLOTS[Math.min(n, 3)].id; }
+    perDay[curDay] = (perDay[curDay] || 0) + 1;
+    rows.push({ id: scan.nextId++, source: raw.trim(), day: curDay, slot, time, sys: String(sys), dia: String(dia), pulse: pulse ? String(pulse) : '', ok: false });
+  });
+  return rows;
+}
+function rowProblem(r) {
+  const sys = +r.sys, dia = +r.dia, pulse = r.pulse ? +r.pulse : null;
+  if (!r.day) return 'Datum fehlt';
+  if (parseYmd(r.day) > parseYmd(logicalDay())) return 'Datum liegt in der Zukunft';
+  if (!(sys >= 60 && sys <= 260)) return 'Oberer Wert prüfen';
+  if (!(dia >= 30 && dia <= 160)) return 'Unterer Wert prüfen';
+  if (dia >= sys) return 'Unterer Wert muss kleiner sein';
+  if (pulse !== null && !(pulse >= 30 && pulse <= 220)) return 'Puls prüfen';
+  return '';
+}
+function rowDuplicate(r) {
+  return scan.rows.some((o) => o !== r && o.day === r.day && o.slot === r.slot);
+}
+
+function viewScan() {
+  const back = `<button type="button" class="back" data-act="scanback">${svg('back', 22, 2.5)}${scan.phase === 'pick' ? 'Zurück' : 'Abbrechen'}</button>`;
+  if (scan.phase === 'pick') {
+    return `${back}
+    <h1>Alte Werte einlesen</h1>
+    <div class="sub">Fotografiere die Liste mit den bisherigen Werten. Danach zeigt die App jede erkannte Zeile zum Prüfen. Gespeichert wird erst, wenn du es bestätigst.</div>
+    <label class="btn">${svg('cam', 26, 2.2)}Liste fotografieren<input type="file" id="scanFile" accept="image/*" hidden></label>
+    <div class="hint">Tipps: Liste flach hinlegen, gutes Licht, die ganze Seite im Bild. Gedruckte Listen klappen am besten. Handschrift nur, wenn sie gut leserlich ist.</div>
+    <details class="card stack">
+      <summary style="font-weight:700;min-height:44px;display:flex;align-items:center;cursor:pointer">Oder: Text einfügen statt Foto</summary>
+      <div class="small" style="margin-top:8px">Im Fotos-App den Text auf dem Bild lange drücken, «Alles auswählen» und «Kopieren» antippen und hier einfügen.</div>
+      <textarea class="input" id="scanText" placeholder="Zum Beispiel: 12.12.2026 Morgen 128/82 68" style="margin-top:8px"></textarea>
+      <button type="button" class="btn secondary" data-act="scantext" style="margin-top:8px;font-size:18px;min-height:52px">Text prüfen</button>
+    </details>`;
+  }
+  if (scan.phase === 'preview' || scan.phase === 'reading') {
+    const reading = scan.phase === 'reading';
+    return `${back}
+    <h1>${reading ? 'Wird gelesen …' : 'Ist das die richtige Liste?'}</h1>
+    <img src="${scan.imgUrl}" alt="Foto der Liste" style="width:100%;max-height:52vh;object-fit:contain;border-radius:16px;background:#fff;border:2px solid var(--line)">
+    ${scan.error ? `<div class="error" role="alert">${esc(scan.error)}</div>` : ''}
+    ${reading
+      ? `<div class="card row" style="justify-content:center"><b id="scanProgress">${esc(scan.progress)}</b></div><div class="small" style="text-align:center">Das kann eine halbe Minute dauern.</div>`
+      : `<div class="sub">Sind alle Zahlen gut lesbar und scharf?</div>
+         <button type="button" class="btn" data-act="scanrun">${svg('check', 26, 2.5)}Ja, Liste auslesen</button>
+         <label class="btn secondary">Anderes Foto wählen<input type="file" id="scanFile" accept="image/*" hidden></label>`}`;
+  }
+  // Prüfliste
+  const confirmed = scan.rows.filter((r) => r.ok).length;
+  const slotOpts = (sel) => SLOTS.map((s) => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${s.name}</option>`).join('');
+  const rows = scan.rows.map((r, i) => {
+    const prob = rowProblem(r);
+    const exists = !prob && db.entries[keyOf(r.day, r.slot)];
+    const dup = rowDuplicate(r);
+    const warn = prob || (dup ? 'Gleicher Tag und gleiche Tageszeit kommt mehrmals vor' : '') || (exists ? `Ersetzt den gespeicherten Wert ${exists.sys}/${exists.dia}` : '');
+    const inp = (k, label, w) => `<label class="stack" style="gap:2px;flex:${w}"><span class="small">${label}</span><input class="input" data-r="${r.id}" data-k="${k}" inputmode="numeric" pattern="[0-9]*" value="${esc(r[k])}" style="text-align:center;font-weight:700;padding:0 6px"></label>`;
+    return `<div class="card stack scanrow ${r.ok ? 'ok' : ''}">
+      <div class="row between"><b>Zeile ${i + 1}</b><button type="button" class="linkbtn" data-act="scandel" data-r="${r.id}">Entfernen</button></div>
+      ${r.source ? `<div class="small">Gelesen: «${esc(r.source)}»</div>` : ''}
+      <div class="row" style="gap:8px;align-items:flex-end">
+        <label class="stack" style="gap:2px;flex:3"><span class="small">Datum</span><input class="input" type="date" data-r="${r.id}" data-k="day" value="${esc(r.day)}" max="${logicalDay()}" style="padding:0 8px;font-size:17px"></label>
+        <label class="stack" style="gap:2px;flex:2"><span class="small">Tageszeit</span><select class="input" data-r="${r.id}" data-k="slot" style="padding:0 6px;font-size:17px">${slotOpts(r.slot)}</select></label>
+      </div>
+      <div class="row" style="gap:8px">${inp('sys', 'Oben', 1)}${inp('dia', 'Unten', 1)}${inp('pulse', 'Puls', 1)}</div>
+      ${warn ? `<div class="${prob || dup ? 'error' : 'hint'}" style="font-size:16px">${esc(warn)}</div>` : ''}
+      <button type="button" class="tag okbtn" data-act="scanok" data-r="${r.id}" aria-pressed="${r.ok}" ${prob || dup ? 'disabled' : ''}>${r.ok ? '✓ Bestätigt' : 'Stimmt so – bestätigen'}</button>
+    </div>`;
+  }).join('');
+  return `${back}
+  <h1>Werte prüfen</h1>
+  <div class="row" style="align-items:flex-start;gap:12px">
+    ${scan.imgUrl ? `<a href="${scan.imgUrl}" target="_blank" style="flex:none"><img src="${scan.imgUrl}" alt="Foto der Liste – antippen zum Vergrössern" style="width:84px;height:112px;object-fit:cover;border-radius:10px;border:2px solid var(--line)"></a>` : ''}
+    <div class="sub">${scan.rows.length ? `${scan.rows.length} Zeilen erkannt. Bitte jede Zeile mit der Liste vergleichen, falls nötig korrigieren und dann bestätigen.` : 'Es wurden keine Werte erkannt. Versuche ein schärferes Foto oder trage die Werte unten von Hand ein.'}</div>
+  </div>
+  ${scan.rows.length > 1 ? `<button type="button" class="btn secondary" data-act="scanall" style="font-size:18px;min-height:52px">Alle fehlerfreien Zeilen bestätigen</button>` : ''}
+  ${rows}
+  <button type="button" class="btn secondary" data-act="scanadd" style="font-size:18px;min-height:52px">${svg('plus', 22, 2.5)}Zeile hinzufügen</button>
+  <div class="scanbar">
+    <button type="button" class="btn" data-act="scanimport" ${confirmed ? '' : 'disabled'}>${confirmed ? `${confirmed} ${confirmed === 1 ? 'Wert' : 'Werte'} übernehmen` : 'Noch nichts bestätigt'}</button>
+  </div>`;
+}
+function scanRow(id) { return scan.rows.find((r) => r.id === +id); }
+function importScan() {
+  const ok = scan.rows.filter((r) => r.ok && !rowProblem(r) && !rowDuplicate(r));
+  if (!ok.length) return;
+  const replaced = ok.filter((r) => db.entries[keyOf(r.day, r.slot)]).length;
+  const msg = `${ok.length} ${ok.length === 1 ? 'Wert' : 'Werte'} übernehmen?` + (replaced ? `\n${replaced} davon ersetzen schon gespeicherte Werte.` : '');
+  if (!confirm(msg)) return;
+  ok.forEach((r) => {
+    const k = keyOf(r.day, r.slot);
+    const old = db.entries[k];
+    db.entries[k] = { sys: +r.sys, dia: +r.dia, pulse: r.pulse ? +r.pulse : null, time: r.time || '', notes: old ? old.notes || [] : [] };
+  });
+  save();
+  if (scan.imgUrl) URL.revokeObjectURL(scan.imgUrl);
+  scan = null;
+  toast(`${ok.length} ${ok.length === 1 ? 'Wert' : 'Werte'} übernommen.`);
+  go({ name: 'week' });
+}
+
+/* ---------- Ereignisse ---------- */
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const a = el.dataset.act;
+  if (a === 'tab' || a === 'go') go({ name: el.dataset.v });
+  else if (a === 'open') openEntry(logicalDay(), el.dataset.slot);
+  else if (a === 'field') { draft.active = el.dataset.f; draft.fresh = !!draft[draft.active]; render(); }
+  else if (a === 'key') press(el.dataset.k);
+  else if (a === 'save') saveEntry();
+  else if (a === 'delete') {
+    if (confirm('Diese Messung wirklich löschen?')) { delete db.entries[keyOf(draft.day, draft.slot)]; save(); toast('Messung gelöscht.'); go({ name: 'home' }); }
+  }
+  else if (a === 'note') {
+    const e = db.entries[view.key]; const t = el.dataset.t;
+    e.notes = e.notes || [];
+    e.notes = e.notes.includes(t) ? e.notes.filter((x) => x !== t) : [...e.notes, t];
+    save(); render();
+  }
+  else if (a === 'week') go({ name: 'week', offset: Math.min(0, (view.offset || 0) + +el.dataset.d) });
+  else if (a === 'range') go({ name: 'trend', range: +el.dataset.n });
+  else if (a === 'rrange') go({ name: 'report', range: +el.dataset.n });
+  else if (a === 'print') window.print();
+  else if (a === 'backup') sendBackup();
+  else if (a === 'restore') restoreFrom(document.getElementById('restoreText').value);
+  else if (a === 'scan') startScan();
+  else if (a === 'scanback') {
+    if (scan.phase === 'pick') go({ name: 'settings' });
+    else if (scan.phase === 'review' && scan.rows.some((r) => r.ok) && !confirm('Abbrechen? Bestätigte Werte werden nicht gespeichert.')) return;
+    else startScan();
+  }
+  else if (a === 'scanrun') runOcr();
+  else if (a === 'scantext') {
+    const t = document.getElementById('scanText').value;
+    scan.rawText = t; scan.rows = parseList(t); scan.phase = 'review'; go({ name: 'scan' });
+  }
+  else if (a === 'scanok') { const r = scanRow(el.dataset.r); r.ok = !r.ok; render(); }
+  else if (a === 'scanall') { scan.rows.forEach((r) => { if (!rowProblem(r) && !rowDuplicate(r)) r.ok = true; }); render(); }
+  else if (a === 'scandel') { scan.rows = scan.rows.filter((r) => r.id !== +el.dataset.r); render(); }
+  else if (a === 'scanadd') {
+    const last = scan.rows[scan.rows.length - 1];
+    scan.rows.push({ id: scan.nextId++, source: '', day: last ? last.day : logicalDay(), slot: 'morgen', time: '', sys: '', dia: '', pulse: '', ok: false });
+    render();
+  }
+  else if (a === 'scanimport') importScan();
+});
+document.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (t.dataset && t.dataset.r && scan) {
+    const r = scanRow(t.dataset.r);
+    if (r) { r[t.dataset.k] = t.value.trim(); r.ok = false; }
+    return;
+  }
+  if (t.dataset && t.dataset.set) {
+    const v = parseInt(t.value, 10);
+    if (v >= 40 && v <= 250) { db.settings[t.dataset.set] = v; save(); }
+  }
+});
+document.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (t.dataset && t.dataset.r && scan) {
+    const r = scanRow(t.dataset.r);
+    if (r) { r[t.dataset.k] = t.value.trim(); r.ok = false; render(); }
+    return;
+  }
+  if (t.id === 'scanFile' && t.files[0]) {
+    if (scan.imgUrl) URL.revokeObjectURL(scan.imgUrl);
+    scan.file = t.files[0]; scan.imgUrl = URL.createObjectURL(t.files[0]); scan.error = ''; scan.phase = 'preview';
+    go({ name: 'scan' });
+    return;
+  }
+  if (ev.target.id === 'restoreFile' && ev.target.files[0]) {
+    ev.target.files[0].text().then(restoreFrom);
+  }
+});
+// Wenn die App nach Stunden wieder geöffnet wird: «Heute» aktualisieren.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && ['home', 'week', 'trend'].includes(view.name)) render();
+});
+
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
