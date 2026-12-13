@@ -25,11 +25,26 @@ button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--accent); }
 
-#app {
+#app, .page {
   max-width: 520px; margin: 0 auto;
   padding: calc(env(safe-area-inset-top) + 20px) 18px calc(var(--nav-h) + env(safe-area-inset-bottom) + 24px);
   display: flex; flex-direction: column; gap: 16px;
 }
+/* Tabs nebeneinander (Heute, Übersicht, Verlauf) mit nativem Scroll-Snap wie in FitTrack:
+   Mitziehen und Einrasten macht der Browser, höchstens ein Tab pro Wisch. Jeder Tab scrollt
+   für sich senkrecht. */
+body.tabs-mode { overflow: hidden; }
+body.tabs-mode #app { max-width: none; padding: 0; display: block; height: 100vh; height: 100dvh; }
+.tabs { display: flex; width: 100%; height: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
+  scroll-behavior: auto; -webkit-overflow-scrolling: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabpage { flex: 0 0 100%; width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+  scroll-snap-align: start; scroll-snap-stop: always; overscroll-behavior-y: contain; }
+.daterange { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.daterange label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.daterange .input { min-width: 0; -webkit-appearance: none; appearance: none; display: flex; align-items: center; font-size: 18px; padding: 0 10px; }
+.seg.nopill .seg-pill { opacity: 0; }
+.ver-new { color: var(--accent); font-weight: 700; }
 body.no-nav #app { padding-bottom: calc(env(safe-area-inset-bottom) + 24px); }
 body.no-nav .nav { display: none; }
 

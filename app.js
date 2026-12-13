@@ -27,6 +27,7 @@ const ICON = {
   chart: '<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/>',
   print: '<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
   cam: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
   share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4M12 2v13"/>'
 };
 const NOTE_TAGS = ['Tablette genommen', 'Schwindel', 'Kopfweh', 'Aufgeregt', 'Nach Sport'];
@@ -114,24 +115,132 @@ function countUp() {
   });
 }
 function segHtml(opts, cur, prev, act) {
-  const i = Math.max(0, opts.findIndex(([v]) => v === cur));
-  const from = Math.max(0, opts.findIndex(([v]) => v === (prev ?? cur)));
+  const hit = opts.findIndex(([v]) => v === cur);
+  const i = Math.max(0, hit);
+  const fromHit = opts.findIndex(([v]) => v === (prev ?? cur));
+  const from = fromHit < 0 ? i : fromHit;
   const btns = opts.map(([v, l]) => `<button type="button" data-act="${act}" data-n="${v}" aria-pressed="${cur === v}">${l}</button>`).join('');
-  return `<div class="seg" role="group" aria-label="Zeitraum" style="--n:${opts.length};--from:${from};--to:${i}"><span class="seg-pill" aria-hidden="true"></span>${btns}</div>`;
+  return `<div class="seg${hit < 0 ? ' nopill' : ''}" role="group" aria-label="Zeitraum" style="--n:${opts.length};--from:${from};--to:${i}"><span class="seg-pill" aria-hidden="true"></span>${btns}</div>`;
 }
 
-function renderNav() {
+function renderNav(active = TABS.includes(view.name) ? view.name : '') {
   const tabs = [['home', 'Heute', 'home'], ['week', 'Übersicht', 'cal'], ['trend', 'Verlauf', 'chart']];
-  const active = view.name === 'week' ? 'week' : view.name === 'trend' ? 'trend' : view.name === 'home' ? 'home' : '';
   $nav.innerHTML = tabs.map(([id, label, icon]) =>
     `<button type="button" data-act="tab" data-v="${id}" ${active === id ? 'aria-current="page"' : ''}>${svg(icon, 28, active === id ? 2.2 : 2)}${label}</button>`).join('');
+}
+
+/* ---------- Tabs: Heute, Übersicht, Verlauf nebeneinander zum Wischen (wie FitTrack) ----------
+   Die drei Tabs liegen nebeneinander in einem waagerechten Scroller mit CSS-Scroll-Snap. Die
+   Wischgeste selbst macht der Browser (Mitziehen, Einrasten, höchstens ein Tab pro Wisch); hier
+   wird nur mitgelesen, welcher Tab vorne ist. Ein Tipp auf die Tableiste fährt mit derselben
+   Bewegung hinüber (320 ms, ease-out), wie in FitTrack «wischeZuTab». */
+const TABS = ['home', 'week', 'trend'];
+const tabViews = { home: { name: 'home' }, week: { name: 'week' }, trend: { name: 'trend' } };
+const WISCH_MS = 320;
+let suppressTabSync = false;
+let wischRaf = null;
+const $tabs = () => document.getElementById('tabs');
+
+function pageHtml(name) {
+  const saved = view; view = tabViews[name];
+  try { return { home: viewHome, week: viewWeek, trend: viewTrend }[name](); } finally { view = saved; }
+}
+function tabsJump(box, name) {
+  suppressTabSync = true;
+  box.scrollLeft = TABS.indexOf(name) * box.clientWidth;
+  requestAnimationFrame(() => requestAnimationFrame(() => { suppressTabSync = false; }));
+}
+function initTabSwipe(box) {
+  let ticking = false, settle = null, shown = view.name;
+  box.addEventListener('scroll', () => {
+    if (suppressTabSync || ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      const w = box.clientWidth;
+      if (suppressTabSync || w <= 0 || !box.isConnected) return;
+      const idx = Math.max(0, Math.min(TABS.length - 1, Math.round(box.scrollLeft / w)));
+      const name = TABS[idx];
+      // Tableiste schon an der 50-%-Schwelle umschalten, nicht erst beim Einrasten
+      if (name !== shown) { shown = name; renderNav(name); }
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        if (Math.abs(box.scrollLeft - idx * w) > 1) tabsJump(box, name);
+        if (view.name !== name) { view = tabViews[name]; renderNav(); }
+      }, 90);
+    });
+  }, { passive: true });
+}
+// Stellt Ansicht und Tableiste auf den Tab, der gerade vorne steht.
+function syncTabFromScroll(box) {
+  const w = box.clientWidth;
+  if (w <= 0 || !box.isConnected) return;
+  const name = TABS[Math.max(0, Math.min(TABS.length - 1, Math.round(box.scrollLeft / w)))];
+  if (view.name !== name) { view = tabViews[name]; renderNav(); }
+}
+function wischeZuTab(name) {
+  const box = $tabs();
+  if (!box || box.clientWidth <= 0) { go({ name }); return; }
+  const page = box.children[TABS.indexOf(name)];
+  if (view.name === name) { page.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  // Wer Bewegung reduziert haben möchte, bekommt den Sprung.
+  if (reduceMotion()) { tabsJump(box, name); view = tabViews[name]; renderNav(); return; }
+  tabFahrt(box, TABS.indexOf(name) * box.clientWidth);
+}
+// Programmatische Fahrt zum Tab. Snap muss währenddessen aus sein, sonst springt WebKit nach
+// jedem Schreiben von scrollLeft auf den nächsten Rastpunkt. Notbremse, falls die Seite in den
+// Hintergrund geht (dann ruht requestAnimationFrame). Fingerberührung bricht die Fahrt ab.
+function tabFahrt(box, ziel) {
+  if (wischRaf) { cancelAnimationFrame(wischRaf); wischRaf = null; }
+  const start = box.scrollLeft, weg = ziel - start;
+  if (!weg) return;
+  box.style.scrollSnapType = 'none';
+  let notbremse = null;
+  const beenden = () => {
+    if (wischRaf) { cancelAnimationFrame(wischRaf); wischRaf = null; }
+    clearTimeout(notbremse);
+    box.style.scrollSnapType = '';
+    box.removeEventListener('pointerdown', beenden);
+    syncTabFromScroll(box);
+  };
+  box.addEventListener('pointerdown', beenden, { once: true });
+  notbremse = setTimeout(() => { box.scrollLeft = ziel; beenden(); }, WISCH_MS + 400);
+  const t0 = performance.now();
+  const schritt = (jetzt) => {
+    const p = Math.min(1, (jetzt - t0) / WISCH_MS);
+    box.scrollLeft = start + weg * (1 - Math.pow(1 - p, 3));
+    if (p < 1) { wischRaf = requestAnimationFrame(schritt); return; }
+    box.scrollLeft = ziel; beenden();
+  };
+  wischRaf = requestAnimationFrame(schritt);
+}
+function refreshTabs() {
+  const box = $tabs();
+  if (!box) return;
+  TABS.forEach((n, i) => { box.children[i].firstElementChild.innerHTML = pageHtml(n); });
 }
 
 function render(mode = '') {
   const fullScreen = ['entry', 'saved', 'settings', 'report', 'scan'].includes(view.name);
   document.body.classList.toggle('no-nav', fullScreen);
-  const fn = { home: viewHome, entry: viewEntry, saved: viewSaved, week: viewWeek, trend: viewTrend, settings: viewSettings, report: viewReport, scan: viewScan }[view.name];
-  $app.innerHTML = fn();
+  const isTab = TABS.includes(view.name);
+  document.body.classList.toggle('tabs-mode', isTab);
+  if (isTab) {
+    tabViews[view.name] = view;
+    const box = $tabs();
+    if (box) {
+      box.children[TABS.indexOf(view.name)].firstElementChild.innerHTML = pageHtml(view.name);
+    } else {
+      $app.innerHTML = `<div id="tabs" class="tabs">${TABS.map((n) =>
+        `<section class="tabpage" data-tab="${n}"><div class="page">${pageHtml(n)}</div></section>`).join('')}</div>`;
+      tabsJump($tabs(), view.name);
+      initTabSwipe($tabs());
+    }
+  } else {
+    const fn = { entry: viewEntry, saved: viewSaved, settings: viewSettings, report: viewReport, scan: viewScan }[view.name];
+    $app.innerHTML = fn();
+  }
+  if (view.name === 'settings') fillVersion();
   $app.classList.remove('enter', 'screen');
   if (mode) {
     void $app.offsetWidth; // Animation neu starten
@@ -437,10 +546,28 @@ function viewTrend() {
 }
 
 /* ---------- Bericht (drucken / als PDF sichern) ---------- */
-function viewReport() {
-  const n = view.range || 30;
-  const days = daily(n).filter((d) => d.list.length).reverse();
+// Zeitraum frei wählbar (Von/Bis). Ohne Angabe: die letzten 30 Tage.
+function reportRange(v) {
+  const today = logicalDay();
+  let to = v.to || today;
+  let from = v.from || ymd(addDays(parseYmd(to), -29));
+  if (from > to) [from, to] = [to, from];
+  return [from, to];
+}
+function reportPreset(from, to) {
+  const today = logicalDay();
+  if (to !== today) return 0;
+  return [30, 90].find((n) => from === ymd(addDays(parseYmd(today), -(n - 1)))) || 0;
+}
+function reportParts(from, to, prev) {
+  const days = [];
+  for (let d = parseYmd(to); ymd(d) >= from; d = addDays(d, -1)) {
+    const day = ymd(d);
+    const list = SLOTS.map((s) => db.entries[keyOf(day, s.id)]).filter(Boolean);
+    if (list.length) days.push({ day, list });
+  }
   const avg = average(days.flatMap((d) => d.list));
+  const count = days.reduce((a, d) => a + d.list.length, 0);
   const rows = days.map((d) => {
     const dt = parseYmd(d.day);
     return SLOTS.map((s) => {
@@ -449,21 +576,80 @@ function viewReport() {
       return `<tr><td>${WD_SHORT[dt.getDay()]} ${dmy(dt)}</td><td>${s.name} ${esc(e.time)}</td><td><b>${e.sys}/${e.dia}</b></td><td>${e.pulse || '–'}</td><td>${rate(e).label}</td><td>${esc((e.notes || []).join(', '))}</td></tr>`;
     }).join('');
   }).join('');
-  const seg = segHtml([[30, '30 Tage'], [90, '3 Monate']], n, view.prev, 'rrange');
+  const cur = reportPreset(from, to);
+  return {
+    head: `Zeitraum ${dmy(parseYmd(from))} – ${dmy(parseYmd(to))} · erstellt am ${dmy(new Date())}`,
+    seg: segHtml([[30, '30 Tage'], [90, '3 Monate']], cur, prev ?? cur, 'rrange'),
+    body: `${avg ? `<div><b>Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}</b> · ${count} ${count === 1 ? 'Messung' : 'Messungen'}</div>` : ''}
+    ${rows ? `<div style="overflow-x:auto"><table><thead><tr><th>Datum</th><th>Zeit</th><th>Wert</th><th>Puls</th><th>Bereich</th><th>Notiz</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}`
+  };
+}
+function viewReport() {
+  const [from, to] = reportRange(view);
+  const p = reportParts(from, to, view.prev);
+  const today = logicalDay();
   return `
   <button type="button" class="back no-print" data-act="go" data-v="trend">${svg('back', 22, 2.5)}Zurück</button>
   <div class="report card stack">
     <h1 style="font-size:28px">Blutdruck-Protokoll</h1>
-    <div class="sub">Letzte ${n} Tage · erstellt am ${dmy(new Date())}</div>
-    ${avg ? `<div><b>Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}</b> · ${days.reduce((a, d) => a + d.list.length, 0)} Messungen</div>` : ''}
-    <div class="no-print">${seg}</div>
-    ${rows ? `<div style="overflow-x:auto"><table><thead><tr><th>Datum</th><th>Zeit</th><th>Wert</th><th>Puls</th><th>Bereich</th><th>Notiz</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}
+    <div class="sub" id="repHead">${p.head}</div>
+    <div class="no-print stack" style="gap:10px">
+      <div id="repSeg">${p.seg}</div>
+      <div class="daterange">
+        <label><span class="small">Von</span><input type="date" class="input" id="repFrom" value="${from}" max="${today}"></label>
+        <label><span class="small">Bis</span><input type="date" class="input" id="repTo" value="${to}" max="${today}"></label>
+      </div>
+    </div>
+    <div class="stack" id="repBody">${p.body}</div>
   </div>
   <div class="hint no-print">Tipp: Auf «Drucken / PDF» tippen. Im nächsten Fenster oben auf das Teilen-Symbol tippen, dann lässt sich der Bericht als PDF per Mail oder WhatsApp senden.</div>
   <button type="button" class="btn no-print" data-act="print">${svg('print', 24, 2.2)}Drucken / PDF</button>`;
 }
+// Nach Eingabe im Datumsfeld nur Kopfzeile, Auswahl und Tabelle neu zeichnen. Die Datumsfelder
+// selbst bleiben stehen, sonst schliesst sich auf dem iPhone die Datumsauswahl.
+function updateReportDates() {
+  const f = document.getElementById('repFrom').value, t = document.getElementById('repTo').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || !/^\d{4}-\d{2}-\d{2}$/.test(t)) return;
+  const prev = reportPreset(...reportRange(view));
+  view.from = f; view.to = t;
+  const [from, to] = reportRange(view);
+  const p = reportParts(from, to, prev);
+  document.getElementById('repHead').textContent = p.head;
+  document.getElementById('repSeg').innerHTML = p.seg;
+  document.getElementById('repBody').innerHTML = p.body;
+}
 
-/* ---------- Einstellungen & Sicherung ---------- */
+/* ---------- App-Version (wie in FitTrack) ---------- */
+// Installiert = Version des Zwischenspeichers auf dem iPhone; GitHub = Version in sw.js auf dem Server.
+function versionNum(text) { const m = /blutdruck-v(\d+)/.exec(text || ''); return m ? +m[1] : 0; }
+async function fillVersion() {
+  const inst = document.getElementById('verInst'), gh = document.getElementById('verGh'), st = document.getElementById('verState');
+  if (!inst) return;
+  let installed = 0, latest = 0;
+  try { installed = Math.max(0, ...(await caches.keys()).map(versionNum)); } catch (e) { /* kein Zwischenspeicher */ }
+  inst.textContent = installed ? `v${installed}` : 'unbekannt';
+  try {
+    const r = await fetch(`sw.js?versionscheck=${Date.now()}`, { cache: 'no-store' });
+    latest = versionNum(await r.text());
+  } catch (e) { /* offline */ }
+  if (!document.body.contains(gh)) return;
+  gh.textContent = latest ? `v${latest}` : 'nicht erreichbar';
+  st.textContent = !latest ? 'Ohne Internet lässt sich die neueste Version nicht abfragen.'
+    : installed && latest <= installed ? 'Die App ist auf dem neuesten Stand.'
+    : 'Eine neuere Version ist verfügbar. Zum Laden auf den Knopf tippen.';
+  st.classList.toggle('ver-new', !!latest && latest > installed);
+}
+async function updateNow() {
+  if (!confirm('Neueste Version laden? Die App startet neu. Alle Messwerte bleiben erhalten.')) return;
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map((r) => r.unregister()));
+    const keys = await caches.keys();
+    await Promise.all(keys.map((k) => caches.delete(k)));
+  } catch (e) { /* trotzdem neu laden */ }
+  location.reload();
+}
+
 function viewSettings() {
   const s = db.settings;
   const last = db.lastBackup ? `Zuletzt gesendet am ${dmy(new Date(db.lastBackup))}.` : 'Noch nie gesendet.';
@@ -506,6 +692,14 @@ function viewSettings() {
     <div class="small">Am besten zusammen mit der Ärztin festlegen.</div>
     <div class="row between"><span>«Gut» unter</span><span class="row" style="gap:6px;width:180px">${num('goodSys', s.goodSys)}<b>/</b>${num('goodDia', s.goodDia)}</span></div>
     <div class="row between"><span>«Hoch» ab</span><span class="row" style="gap:6px;width:180px">${num('highSys', s.highSys)}<b>/</b>${num('highDia', s.highDia)}</span></div>
+  </section>
+
+  <section class="card stack">
+    <h2>App-Version</h2>
+    <div class="row between"><span>Auf diesem iPhone</span><b id="verInst">…</b></div>
+    <div class="row between"><span>Neueste auf GitHub</span><b id="verGh">…</b></div>
+    <div class="small" id="verState">Wird abgefragt …</div>
+    <button type="button" class="btn secondary" data-act="update" style="font-size:18px;min-height:52px">${svg('refresh', 22, 2.2)}Neueste Version laden</button>
   </section>
 
   <div class="small" style="text-align:center">Alle Werte sind nur auf diesem iPhone gespeichert.</div>`;
@@ -786,7 +980,8 @@ document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const a = el.dataset.act;
-  if (a === 'tab' || a === 'go') go({ name: el.dataset.v });
+  if (a === 'tab' && $tabs()) wischeZuTab(el.dataset.v);
+  else if (a === 'tab' || a === 'go') go({ name: el.dataset.v });
   else if (a === 'open') openEntry(logicalDay(), el.dataset.slot);
   else if (a === 'field') { draft.justActive = draft.active !== el.dataset.f; draft.active = el.dataset.f; draft.fresh = !!draft[draft.active]; render(); }
   else if (a === 'key') press(el.dataset.k);
@@ -803,9 +998,13 @@ document.addEventListener('click', (ev) => {
     el.setAttribute('aria-pressed', String(on));
     el.textContent = (on ? '✓ ' : '') + t;
   }
-  else if (a === 'week') go({ name: 'week', offset: Math.min(0, (view.offset || 0) + +el.dataset.d), dir: +el.dataset.d }, 'soft');
-  else if (a === 'range') go({ name: 'trend', range: +el.dataset.n, prev: view.range || 14 }, 'soft');
-  else if (a === 'rrange') go({ name: 'report', range: +el.dataset.n, prev: view.range || 30 }, 'soft');
+  else if (a === 'week') go({ name: 'week', offset: Math.min(0, (tabViews.week.offset || 0) + +el.dataset.d), dir: +el.dataset.d }, 'soft');
+  else if (a === 'range') go({ name: 'trend', range: +el.dataset.n, prev: tabViews.trend.range || 14 }, 'soft');
+  else if (a === 'rrange') {
+    const today = logicalDay();
+    go({ name: 'report', to: today, from: ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), prev: reportPreset(...reportRange(view)) }, 'soft');
+  }
+  else if (a === 'update') updateNow();
   else if (a === 'print') window.print();
   else if (a === 'backup') sendBackup();
   else if (a === 'restore') restoreFrom(document.getElementById('restoreText').value);
@@ -860,14 +1059,18 @@ document.addEventListener('change', (ev) => {
     go({ name: 'scan' });
     return;
   }
+  if (t.id === 'repFrom' || t.id === 'repTo') { updateReportDates(); return; }
   if (ev.target.id === 'restoreFile' && ev.target.files[0]) {
     ev.target.files[0].text().then(restoreFrom);
   }
 });
 // Wenn die App nach Stunden wieder geöffnet wird: «Heute» aktualisieren.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && ['home', 'week', 'trend'].includes(view.name)) render();
+  if (document.visibilityState === 'visible' && TABS.includes(view.name)) refreshTabs();
 });
+
+// Beim Drehen ändert sich die Breite der Tabs: vorne bleibt derselbe Tab.
+window.addEventListener('resize', () => { const box = $tabs(); if (box && TABS.includes(view.name)) tabsJump(box, view.name); });
 
 render('screen');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
