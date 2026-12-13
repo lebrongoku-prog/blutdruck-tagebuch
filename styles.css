@@ -45,6 +45,11 @@ body.tabs-mode #app { max-width: none; padding: 0; display: block; height: 100vh
 .daterange .input { min-width: 0; -webkit-appearance: none; appearance: none; display: flex; align-items: center; font-size: 18px; padding: 0 10px; }
 .seg.nopill .seg-pill { opacity: 0; }
 .ver-new { color: var(--accent); font-weight: 700; }
+/* Zurückwischen: die Einstellungen gleiten nach rechts weg, darunter liegt «Heute» */
+.under { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
+body.no-nav .under .nav { display: grid; }
+body.edge-drag #app { animation: none; position: relative; z-index: 1; background: var(--bg); min-height: 100vh; box-shadow: -10px 0 28px rgba(0,0,0,.14); will-change: transform; }
+body.edge-drag { overflow-x: hidden; }
 body.no-nav #app { padding-bottom: calc(env(safe-area-inset-bottom) + 24px); }
 body.no-nav .nav { display: none; }
 

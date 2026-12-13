@@ -1069,6 +1069,66 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && TABS.includes(view.name)) refreshTabs();
 });
 
+/* ---------- Zurückwischen aus den Einstellungen (wie FitTrack «initOverlayEdgeSwipe») ----------
+   Finger am linken Rand (erste 24 px) aufsetzen und nach rechts ziehen: Die Seite folgt dem
+   Finger, darunter liegt schon «Heute». Über 40 % der Breite oder schneller Wisch (0.6 px/ms)
+   schliesst, sonst federt die Seite zurück. Senkrechte Bewegung = normales Scrollen. */
+const EDGE = { PX: 24, LOCK: 8, RATIO: 0.4, VELO: 0.6, MS: 290 };
+const SWIPE_BACK = { settings: 'home' };
+let edge = null;
+function edgeUnder(target) {
+  let u = document.getElementById('under');
+  if (u) return u;
+  u = document.createElement('div');
+  u.id = 'under'; u.className = 'under'; u.setAttribute('aria-hidden', 'true');
+  const nav = TABS.map((id, i) => { const [label, icon] = [['Heute', 'home'], ['Übersicht', 'cal'], ['Verlauf', 'chart']][i];
+    return `<button type="button" tabindex="-1" ${id === target ? 'aria-current="page"' : ''}>${svg(icon, 28, id === target ? 2.2 : 2)}${label}</button>`; }).join('');
+  u.innerHTML = `<div class="page">${pageHtml(target)}</div><nav class="nav">${nav}</nav>`;
+  document.body.appendChild(u);
+  return u;
+}
+function edgeReset() {
+  $app.style.transition = ''; $app.style.transform = '';
+  document.body.classList.remove('edge-drag');
+  const u = document.getElementById('under'); if (u) u.remove();
+}
+document.addEventListener('touchstart', (e) => {
+  const target = SWIPE_BACK[view.name];
+  if (!target || e.touches.length !== 1 || e.touches[0].clientX > EDGE.PX) return;
+  const t = e.touches[0];
+  edge = { x: t.clientX, y: t.clientY, t0: Date.now(), w: window.innerWidth, dir: null, target };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!edge || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  const dx = t.clientX - edge.x, dy = t.clientY - edge.y;
+  if (!edge.dir) {
+    if (Math.abs(dx) < EDGE.LOCK && Math.abs(dy) < EDGE.LOCK) return;
+    edge.dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+    if (edge.dir === 'v') { edge = null; return; }   // senkrecht: normal scrollen
+    edgeUnder(edge.target);
+    document.body.classList.add('edge-drag');
+    $app.style.transition = 'none';
+  }
+  if (e.cancelable) e.preventDefault();
+  $app.style.transform = `translateX(${Math.max(0, dx)}px)`;
+}, { passive: false });
+function edgeEnd(e, cancelled) {
+  if (!edge) return;
+  const g = edge; edge = null;
+  if (g.dir !== 'h') return;
+  const dx = cancelled ? 0 : e.changedTouches[0].clientX - g.x;
+  const close = !cancelled && (dx > g.w * EDGE.RATIO || dx / Math.max(1, Date.now() - g.t0) > EDGE.VELO);
+  $app.style.transition = 'transform .28s cubic-bezier(.2,.7,.2,1)';
+  $app.style.transform = close ? 'translateX(100%)' : 'translateX(0)';
+  setTimeout(() => {
+    if (close) { go({ name: g.target }, ''); window.scrollTo(0, 0); }
+    edgeReset();
+  }, EDGE.MS);
+}
+document.addEventListener('touchend', (e) => edgeEnd(e, false), { passive: true });
+document.addEventListener('touchcancel', (e) => edgeEnd(e, true), { passive: true });
+
 // Beim Drehen ändert sich die Breite der Tabs: vorne bleibt derselbe Tab.
 window.addEventListener('resize', () => { const box = $tabs(); if (box && TABS.includes(view.name)) tabsJump(box, view.name); });
 
