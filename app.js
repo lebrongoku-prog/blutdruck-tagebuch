@@ -16,6 +16,8 @@ const ICON = {
   nacht: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   next: '<path d="m9 18 6-6-6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
@@ -230,6 +232,8 @@ function render(mode = '') {
     const box = $tabs();
     if (box) {
       box.children[TABS.indexOf(view.name)].firstElementChild.innerHTML = pageHtml(view.name);
+      // Wechsel per Code zu einem anderen Tab: Tabs mitschieben
+      if (box.clientWidth > 0 && Math.round(box.scrollLeft / box.clientWidth) !== TABS.indexOf(view.name)) tabsJump(box, view.name);
     } else {
       $app.innerHTML = `<div id="tabs" class="tabs">${TABS.map((n) =>
         `<section class="tabpage" data-tab="${n}"><div class="page">${pageHtml(n)}</div></section>`).join('')}</div>`;
@@ -439,20 +443,35 @@ function viewSaved() {
 }
 
 /* ---------- Woche ---------- */
-function weekStart(offset) {
-  const t = parseYmd(logicalDay());
-  const monday = addDays(t, -((t.getDay() + 6) % 7));
-  return addDays(monday, offset * 7);
+/* ---------- Übersicht: Woche oder Monat ----------
+   view.mode = 'week' | 'month', view.at = ein Tag (JJJJ-MM-TT) im angezeigten Zeitraum
+   (ohne Angabe: heute). */
+function mondayOf(d) { return addDays(d, -((d.getDay() + 6) % 7)); }
+function overviewPeriod(v) {
+  const mode = v.mode || 'week';
+  const at = parseYmd(v.at || logicalDay());
+  const start = mode === 'month' ? new Date(at.getFullYear(), at.getMonth(), 1) : mondayOf(at);
+  const end = mode === 'month' ? new Date(at.getFullYear(), at.getMonth() + 1, 0) : addDays(start, 6);
+  const today = logicalDay();
+  return { mode, at, start, end, isCurrent: ymd(start) <= today && today <= ymd(end) };
+}
+function periodLabel(p) {
+  const { mode, start, end } = p;
+  const yearNow = parseYmd(logicalDay()).getFullYear();
+  if (mode === 'month') return `${MONTHS[start.getMonth()]} ${start.getFullYear()}`;
+  const yr = end.getFullYear() !== yearNow ? ` ${end.getFullYear()}` : '';
+  return start.getMonth() === end.getMonth()
+    ? `${start.getDate()}. – ${end.getDate()}. ${MONTHS[end.getMonth()]}${yr}`
+    : `${start.getDate()}. ${MONTHS[start.getMonth()].slice(0, 3)}. – ${end.getDate()}. ${MONTHS[end.getMonth()].slice(0, 3)}.${yr}`;
 }
 function viewWeek() {
-  const off = view.offset || 0;
-  const start = weekStart(off);
-  const end = addDays(start, 6);
+  const p = overviewPeriod(view);
   const today = logicalDay();
   const all = [];
   let rows = '';
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(start, i); const day = ymd(d);
+  const n = Math.round((p.end - p.start) / 864e5) + 1;
+  for (let i = 0; i < n; i++) {
+    const d = addDays(p.start, i); const day = ymd(d);
     const cells = SLOTS.map((s) => {
       const e = db.entries[keyOf(day, s.id)];
       if (!e) return `<td><span class="small" aria-label="keine Messung">–</span></td>`;
@@ -460,20 +479,25 @@ function viewWeek() {
       const r = rate(e);
       return `<td><span class="c ${r.cls}" aria-label="${e.sys} zu ${e.dia}, ${r.label}">${r.mark}${e.sys}/${e.dia}</span></td>`;
     }).join('');
-    rows += `<tr class="${day === today ? 'today' : ''} rise" style="--d:${i + 1}"><th scope="row"><span class="dayname" style="${day === today ? 'color:var(--accent)' : ''}">${WD_SHORT[d.getDay()]}</span><span class="daynum">${d.getDate()}.</span></th>${cells}</tr>`;
+    const weekSep = p.mode === 'month' && d.getDay() === 1 && i > 0 ? ' wk-sep' : '';
+    rows += `<tr class="${day === today ? 'today' : ''}${weekSep} rise" style="--d:${Math.min(i + 1, 10)}"><th scope="row"><span class="dayname" style="${day === today ? 'color:var(--accent)' : ''}">${WD_SHORT[d.getDay()]}</span><span class="daynum">${d.getDate()}.</span></th>${cells}</tr>`;
   }
   const avg = average(all);
-  const range = start.getMonth() === end.getMonth()
-    ? `${start.getDate()}. – ${end.getDate()}. ${MONTHS[end.getMonth()]}`
-    : `${start.getDate()}. ${MONTHS[start.getMonth()].slice(0, 3)}. – ${end.getDate()}. ${MONTHS[end.getMonth()].slice(0, 3)}.`;
+  const unit = p.mode === 'month' ? 'Monat' : 'Woche';
+  const modeSeg = segHtml([['week', 'Woche'], ['month', 'Monat']], p.mode, view.prevMode ?? p.mode, 'wmode');
   return `
-  <h1>Übersicht</h1>
-  <div class="row between">
-    <button type="button" class="round" data-act="week" data-d="-1" aria-label="Vorherige Woche">${svg('back', 22, 2.5)}</button>
-    <div style="text-align:center"><div style="font-size:20px;font-weight:700">${range}</div>
-      <div class="small" style="font-size:16px">${avg ? `Ø ${avg.sys}/${avg.dia}${avg.pulse ? ` · Puls ${avg.pulse}` : ''}` : 'Noch keine Werte'}</div></div>
-    <button type="button" class="round" data-act="week" data-d="1" aria-label="Nächste Woche" ${off >= 0 ? 'disabled style="opacity:.35"' : ''}>${svg('next', 22, 2.5)}</button>
+  <div class="row between" style="gap:10px">
+    <h1>Übersicht</h1>
+    <div class="seg-sm">${modeSeg}</div>
   </div>
+  <div class="row between">
+    <button type="button" class="round" data-act="wnav" data-d="-1" aria-label="Vorherige ${unit}">${svg('back', 22, 2.5)}</button>
+    <button type="button" class="period" data-act="pick" aria-label="${unit} aus dem Kalender wählen">
+      <span class="period-l">${periodLabel(p)}${svg('down', 18, 2.6)}</span>
+      <span class="small" style="font-size:16px">${avg ? `Ø ${avg.sys}/${avg.dia}${avg.pulse ? ` · Puls ${avg.pulse}` : ''}` : 'Keine Werte'}</span></button>
+    <button type="button" class="round" data-act="wnav" data-d="1" aria-label="Nächste ${unit}" ${p.isCurrent || ymd(p.end) > today ? 'disabled style="opacity:.35"' : ''}>${svg('next', 22, 2.5)}</button>
+  </div>
+  ${p.isCurrent ? '' : `<button type="button" class="jump rise" data-act="wtoday">${svg('undo', 18, 2.4)}${p.mode === 'month' ? 'Zum aktuellen Monat' : 'Zur aktuellen Woche'}</button>`}
   <table class="wk ${view.dir > 0 ? 'from-right' : view.dir < 0 ? 'from-left' : ''}">
     <thead><tr><th scope="col" style="width:14%;text-align:left;padding-left:10px">Tag</th>${SLOTS.map((s) => `<th scope="col" style="width:21.5%">${s.name}</th>`).join('')}</tr></thead>
     <tbody>${rows}</tbody>
@@ -485,6 +509,92 @@ function viewWeek() {
   </div>
   <button type="button" class="btn secondary" data-act="scan" style="font-size:18px;min-height:52px">${svg('cam', 22, 2.2)}Alte Liste per Foto einlesen</button>`;
 }
+function overviewGo(patch, mode = 'soft') {
+  const cur = tabViews.week;
+  go({ name: 'week', mode: cur.mode || 'week', at: cur.at, ...patch }, mode);
+}
+function overviewNav(d) {
+  const p = overviewPeriod(tabViews.week);
+  const at = p.mode === 'month' ? new Date(p.start.getFullYear(), p.start.getMonth() + d, 1) : addDays(p.start, 7 * d);
+  if (ymd(at) > logicalDay()) return;
+  overviewGo({ at: ymd(at), dir: d });
+}
+function overviewMode(mode) {
+  const cur = tabViews.week; const p = overviewPeriod(cur);
+  if (mode === p.mode) return;
+  // Woche → Monat: der Monat, in dem die Woche überwiegend liegt (der ihres Donnerstags).
+  // Monat → Woche: aktuelle Woche, sonst die erste Woche, die überwiegend im Monat liegt.
+  const at = p.isCurrent ? logicalDay() : ymd(addDays(p.start, 3));
+  overviewGo({ mode, at, prevMode: p.mode, dir: 0 });
+}
+
+/* ---------- Kalender zum Auswählen einer Woche bzw. eines Monats ---------- */
+let picker = null;
+function openPicker() {
+  const p = overviewPeriod(tabViews.week);
+  picker = { mode: p.mode, y: p.start.getFullYear(), m: p.start.getMonth(), sel: ymd(p.start) };
+  const bg = document.createElement('div');
+  bg.id = 'picker'; bg.className = 'sheet-bg';
+  bg.innerHTML = '<div class="sheet" role="dialog" aria-modal="true"></div>';
+  bg.addEventListener('click', (e) => { if (e.target === bg) closePicker(); });
+  document.body.appendChild(bg);
+  renderPicker();
+}
+function closePicker() {
+  const bg = document.getElementById('picker');
+  picker = null;
+  if (!bg) return;
+  if (reduceMotion()) { bg.remove(); return; }
+  bg.classList.add('closing');
+  setTimeout(() => bg.remove(), 220);
+}
+function hasValues(day) { return SLOTS.some((s) => db.entries[keyOf(day, s.id)]); }
+function renderPicker() {
+  const sheet = document.querySelector('#picker .sheet');
+  if (!sheet || !picker) return;
+  const today = logicalDay(); const t = parseYmd(today);
+  let body, title, label, nextOk;
+  if (picker.mode === 'week') {
+    title = 'Woche wählen';
+    label = `${MONTHS[picker.m]} ${picker.y}`;
+    nextOk = picker.y < t.getFullYear() || (picker.y === t.getFullYear() && picker.m < t.getMonth());
+    const first = new Date(picker.y, picker.m, 1);
+    let mon = mondayOf(first);
+    let weeks = '';
+    while (mon.getMonth() === picker.m || mon < first) {
+      const monY = ymd(mon);
+      const future = monY > today;
+      const days = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+        const d = addDays(mon, i); const dy = ymd(d);
+        const cls = [d.getMonth() !== picker.m ? 'out' : '', dy === today ? 'is-today' : '', dy > today ? 'future' : ''].join(' ');
+        return `<span class="cal-d ${cls}">${d.getDate()}${hasValues(dy) ? '<i></i>' : ''}</span>`;
+      }).join('');
+      weeks += `<button type="button" class="cal-w ${monY === picker.sel ? 'sel' : ''}" data-act="pickat" data-at="${monY}" ${future ? 'disabled' : ''} aria-label="Woche ab ${dmy(mon)}">${days}</button>`;
+      mon = addDays(mon, 7);
+    }
+    body = `<div class="cal-h">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => `<span>${d}</span>`).join('')}</div>${weeks}`;
+  } else {
+    title = 'Monat wählen';
+    label = String(picker.y);
+    nextOk = picker.y < t.getFullYear();
+    body = '<div class="cal-m">' + MONTHS.map((mn, i) => {
+      const first = new Date(picker.y, i, 1); const f = ymd(first);
+      const last = ymd(new Date(picker.y, i + 1, 0));
+      const any = Object.keys(db.entries).some((k) => { const d = k.split('|')[0]; return d >= f && d <= last; });
+      return `<button type="button" class="cal-mo ${f === picker.sel ? 'sel' : ''}" data-act="pickat" data-at="${f}" ${f > today ? 'disabled' : ''}>${mn.slice(0, 3)}${any ? '<i></i>' : ''}</button>`;
+    }).join('') + '</div>';
+  }
+  sheet.innerHTML = `
+    <div class="row between"><h2>${title}</h2><button type="button" class="linkbtn" style="color:var(--accent);text-decoration:none" data-act="pickclose">Abbrechen</button></div>
+    <div class="row between">
+      <button type="button" class="round" data-act="picknav" data-d="-1" aria-label="Zurück">${svg('back', 22, 2.5)}</button>
+      <b style="font-size:20px">${label}</b>
+      <button type="button" class="round" data-act="picknav" data-d="1" aria-label="Weiter" ${nextOk ? '' : 'disabled style="opacity:.35"'}>${svg('next', 22, 2.5)}</button>
+    </div>
+    ${body}
+    <div class="small" style="text-align:center">Ein Punkt bedeutet: An diesem Tag gibt es Werte.</div>`;
+}
+
 function average(list) {
   if (!list.length) return null;
   const p = list.filter((e) => e.pulse);
@@ -1146,7 +1256,22 @@ document.addEventListener('click', (ev) => {
     el.setAttribute('aria-pressed', String(on));
     el.textContent = (on ? '✓ ' : '') + t;
   }
-  else if (a === 'week') go({ name: 'week', offset: Math.min(0, (tabViews.week.offset || 0) + +el.dataset.d), dir: +el.dataset.d }, 'soft');
+  else if (a === 'wnav') overviewNav(+el.dataset.d);
+  else if (a === 'wmode') overviewMode(el.dataset.n);
+  else if (a === 'wtoday') { overviewGo({ at: logicalDay(), dir: 1 }); }
+  else if (a === 'pick') openPicker();
+  else if (a === 'pickclose') closePicker();
+  else if (a === 'picknav') {
+    const d = +el.dataset.d;
+    if (picker.mode === 'week') { const x = new Date(picker.y, picker.m + d, 1); picker.y = x.getFullYear(); picker.m = x.getMonth(); }
+    else picker.y += d;
+    renderPicker();
+  }
+  else if (a === 'pickat') {
+    const at = el.dataset.at; const cur = overviewPeriod(tabViews.week);
+    closePicker();
+    overviewGo({ at, dir: at < ymd(cur.start) ? -1 : at > ymd(cur.start) ? 1 : 0 });
+  }
   else if (a === 'range') go({ name: 'trend', range: +el.dataset.n, prev: tabViews.trend.range || 14 }, 'soft');
   else if (a === 'rrange') {
     const today = logicalDay();

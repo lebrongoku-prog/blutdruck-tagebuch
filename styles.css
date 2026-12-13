@@ -46,6 +46,43 @@ body.tabs-mode #app { max-width: none; padding: 0; display: block; height: 100vh
 .daterange label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .daterange .input { min-width: 0; -webkit-appearance: none; appearance: none; display: flex; align-items: center; font-size: 18px; padding: 0 10px; }
 .seg.nopill .seg-pill { opacity: 0; }
+/* Übersicht: Schalter Woche/Monat, Zeitraum zum Antippen, Sprung zur aktuellen Woche */
+.seg-sm { flex: none; width: 176px; }
+.seg-sm .seg { border-radius: 12px; padding: 3px; }
+.seg-sm .seg button { height: 38px; font-size: 16px; border-radius: 10px; }
+.seg-sm .seg-pill { top: 3px; left: 3px; height: 38px; border-radius: 10px; }
+.period { flex: 1; min-width: 0; background: none; border: none; padding: 4px 6px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.period-l { display: inline-flex; align-items: center; gap: 4px; font-size: 20px; font-weight: 700; color: var(--text); }
+.period-l svg { color: var(--accent); flex: none; }
+.period:active { background: var(--muted-bg); }
+.jump { align-self: center; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 22px; border: 2px solid var(--accent); background: var(--card); color: var(--accent); font-size: 17px; font-weight: 700; margin-top: -4px; }
+.jump:active { transform: scale(.96); }
+.wk tr.wk-sep th, .wk tr.wk-sep td { border-top: 2px solid var(--line-strong); }
+/* Kalender (Bodenblatt) */
+.sheet-bg { position: fixed; inset: 0; z-index: 30; background: rgba(20, 24, 30, .38); display: flex; align-items: flex-end; justify-content: center; animation: fadeIn .2s ease both; }
+.sheet { width: 100%; max-width: 520px; background: var(--bg); border-radius: 24px 24px 0 0; padding: 18px 16px calc(env(safe-area-inset-bottom) + 18px); display: flex; flex-direction: column; gap: 12px; animation: sheetUp .3s cubic-bezier(.3,.7,.3,1) both; max-height: 92vh; overflow-y: auto; }
+.sheet-bg.closing { animation: fadeOut .22s ease both; }
+.sheet-bg.closing .sheet { animation: sheetDown .22s ease both; }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes fadeOut { to { opacity: 0; } }
+@keyframes sheetUp { from { transform: translateY(100%); } }
+@keyframes sheetDown { to { transform: translateY(100%); } }
+.cal-h, .cal-w { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-h span { text-align: center; font-size: 14px; font-weight: 700; color: var(--muted); }
+.cal-w { width: 100%; border: 2px solid transparent; background: var(--card); border-radius: 14px; padding: 0; min-height: 50px; align-items: center; margin-top: 4px; }
+.cal-w.sel { border-color: var(--accent); background: #EAF0F8; }
+.cal-w:disabled { opacity: .35; }
+.cal-w:not(:disabled):active { background: var(--muted-bg); }
+.cal-d { position: relative; font-size: 18px; font-weight: 600; text-align: center; line-height: 34px; height: 34px; width: 34px; margin: 0 auto; border-radius: 17px; }
+.cal-d.out { color: var(--muted); font-weight: 400; }
+.cal-d.is-today { background: var(--accent); color: #fff; }
+.cal-d i, .cal-mo i { position: absolute; left: 50%; bottom: 1px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 3px; background: var(--accent); }
+.cal-d.is-today i { background: #fff; }
+.cal-m { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cal-mo { position: relative; height: 56px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); font-size: 18px; font-weight: 600; }
+.cal-mo.sel { border-color: var(--accent); background: #EAF0F8; color: var(--accent); }
+.cal-mo:disabled { opacity: .35; }
+.cal-mo i { bottom: 7px; }
 .ver-new { color: var(--accent); font-weight: 700; }
 /* Zurückwischen: die Einstellungen gleiten nach rechts weg, darunter liegt «Heute» */
 .under { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
