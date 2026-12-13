@@ -769,10 +769,16 @@ function restoreFrom(text) {
 const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 let scan = null;
 
-function startScan() {
+function startScan(mode = 'screen') {
   if (scan && scan.imgUrl) URL.revokeObjectURL(scan.imgUrl);
   scan = { phase: 'pick', file: null, imgUrl: '', rows: [], rawText: '', progress: '', error: '', nextId: 1 };
-  go({ name: 'scan' });
+  go({ name: 'scan' }, mode);
+}
+// «Zurück» bzw. «Abbrechen» beim Einlesen. Gibt false zurück, wenn abgebrochen wurde.
+function scanBack(mode = 'screen') {
+  if (scan.phase === 'pick') { go({ name: 'settings' }, mode); return true; }
+  if (scan.phase === 'review' && scan.rows.some((r) => r.ok) && !confirm('Abbrechen? Bestätigte Werte werden nicht gespeichert.')) return false;
+  startScan(mode); return true;
 }
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -1009,11 +1015,7 @@ document.addEventListener('click', (ev) => {
   else if (a === 'backup') sendBackup();
   else if (a === 'restore') restoreFrom(document.getElementById('restoreText').value);
   else if (a === 'scan') startScan();
-  else if (a === 'scanback') {
-    if (scan.phase === 'pick') go({ name: 'settings' });
-    else if (scan.phase === 'review' && scan.rows.some((r) => r.ok) && !confirm('Abbrechen? Bestätigte Werte werden nicht gespeichert.')) return;
-    else startScan();
-  }
+  else if (a === 'scanback') scanBack();
   else if (a === 'scanrun') runOcr();
   else if (a === 'scantext') {
     const t = document.getElementById('scanText').value;
@@ -1074,16 +1076,33 @@ document.addEventListener('visibilitychange', () => {
    Finger, darunter liegt schon «Heute». Über 40 % der Breite oder schneller Wisch (0.6 px/ms)
    schliesst, sonst federt die Seite zurück. Senkrechte Bewegung = normales Scrollen. */
 const EDGE = { PX: 24, LOCK: 8, RATIO: 0.4, VELO: 0.6, MS: 290 };
-const SWIPE_BACK = { settings: 'home' };
 let edge = null;
-function edgeUnder(target) {
+// Wohin der «Zurück»-Knopf oben links führt. Das Wischen tut genau dasselbe.
+function backTarget() {
+  if (TABS.includes(view.name)) return null;
+  const b = $app.querySelector('.back');
+  if (!b) return null;
+  if (b.dataset.act === 'go') return { kind: 'go', name: b.dataset.v };
+  if (b.dataset.act === 'scanback') return { kind: 'scan', name: scan.phase === 'pick' ? 'settings' : 'scan' };
+  return null;
+}
+// Die Seite, die beim Wischen darunter schon sichtbar ist.
+function underHtml(tg) {
+  if (TABS.includes(tg.name)) {
+    const nav = TABS.map((id, i) => { const [label, icon] = [['Heute', 'home'], ['Übersicht', 'cal'], ['Verlauf', 'chart']][i];
+      return `<button type="button" tabindex="-1" ${id === tg.name ? 'aria-current="page"' : ''}>${svg(icon, 28, id === tg.name ? 2.2 : 2)}${label}</button>`; }).join('');
+    return `<div class="page">${pageHtml(tg.name)}</div><nav class="nav">${nav}</nav>`;
+  }
+  if (tg.name === 'settings') return `<div class="page">${viewSettings()}</div>`;
+  const saved = scan; scan = { ...saved, phase: 'pick' };   // Anfang des Einlesens
+  try { return `<div class="page">${viewScan()}</div>`; } finally { scan = saved; }
+}
+function edgeUnder(tg) {
   let u = document.getElementById('under');
   if (u) return u;
   u = document.createElement('div');
   u.id = 'under'; u.className = 'under'; u.setAttribute('aria-hidden', 'true');
-  const nav = TABS.map((id, i) => { const [label, icon] = [['Heute', 'home'], ['Übersicht', 'cal'], ['Verlauf', 'chart']][i];
-    return `<button type="button" tabindex="-1" ${id === target ? 'aria-current="page"' : ''}>${svg(icon, 28, id === target ? 2.2 : 2)}${label}</button>`; }).join('');
-  u.innerHTML = `<div class="page">${pageHtml(target)}</div><nav class="nav">${nav}</nav>`;
+  u.innerHTML = underHtml(tg);
   document.body.appendChild(u);
   return u;
 }
@@ -1093,7 +1112,8 @@ function edgeReset() {
   const u = document.getElementById('under'); if (u) u.remove();
 }
 document.addEventListener('touchstart', (e) => {
-  const target = SWIPE_BACK[view.name];
+  if (e.touches.length !== 1 || e.touches[0].clientX > EDGE.PX) return;
+  const target = backTarget();
   if (!target || e.touches.length !== 1 || e.touches[0].clientX > EDGE.PX) return;
   const t = e.touches[0];
   edge = { x: t.clientX, y: t.clientY, t0: Date.now(), w: window.innerWidth, dir: null, target };
@@ -1122,12 +1142,22 @@ function edgeEnd(e, cancelled) {
   $app.style.transition = 'transform .28s cubic-bezier(.2,.7,.2,1)';
   $app.style.transform = close ? 'translateX(100%)' : 'translateX(0)';
   setTimeout(() => {
-    if (close) { go({ name: g.target }, ''); window.scrollTo(0, 0); }
+    if (close) {
+      const done = g.target.kind === 'scan' ? scanBack('') : (go({ name: g.target.name }, ''), true);
+      if (done) window.scrollTo(0, 0);
+    }
     edgeReset();
   }, EDGE.MS);
 }
 document.addEventListener('touchend', (e) => edgeEnd(e, false), { passive: true });
 document.addEventListener('touchcancel', (e) => edgeEnd(e, true), { passive: true });
+
+/* ---------- Kein Zoomen (Doppeltipp, zwei Finger) ----------
+   iOS beachtet «user-scalable=no» nicht mehr. Doppeltipp verhindert CSS «touch-action:
+   manipulation», das Aufziehen mit zwei Fingern wird hier abgefangen. */
+['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
 // Beim Drehen ändert sich die Breite der Tabs: vorne bleibt derselbe Tab.
 window.addEventListener('resize', () => { const box = $tabs(); if (box && TABS.includes(view.name)) tabsJump(box, view.name); });
