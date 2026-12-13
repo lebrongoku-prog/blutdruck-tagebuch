@@ -683,6 +683,7 @@ function viewTrend() {
   <button type="button" class="period" data-act="tpick" aria-label="Zeitraum im Kalender wählen" style="margin-top:-6px">
     <span class="period-l">${rangeLabel(from, to)}${svg('down', 18, 2.6)}</span>
     <span class="small" style="font-size:16px">${days.length} ${days.length === 1 ? 'Tag' : 'Tage'} · im Kalender wählen</span></button>
+  ${n ? '' : `<button type="button" class="jump rise" data-act="ttoday">${svg('undo', 18, 2.4)}Zu den letzten 14 Tagen</button>`}
   <div class="card stack" style="padding:14px 6px;align-items:center">
     ${avg ? chartSvg(days) : '<div class="sub" style="padding:40px 10px;text-align:center">Noch keine Werte in diesem Zeitraum.</div>'}
     <div class="row" style="flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:15px">
@@ -1308,6 +1309,10 @@ document.addEventListener('click', (ev) => {
   else if (a === 'range') {
     const today = logicalDay();
     go({ name: 'trend', to: today, from: ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), prev: trendPreset(...trendRange(tabViews.trend)) }, 'soft');
+  }
+  else if (a === 'ttoday') {
+    const today = logicalDay();
+    go({ name: 'trend', to: today, from: ymd(addDays(parseYmd(today), -13)), prev: 0 }, 'soft');
   }
   else if (a === 'tpick') {
     const [from, to] = trendRange(tabViews.trend); const b = parseYmd(to);
