@@ -663,14 +663,15 @@ function parseList(text) {
       }
     }
     let time = '';
-    const tm = rest.match(/(?<!\d)(\d{1,2})\s?[:h]\s?(\d{2})(?!\d)/);
-    if (tm && +tm[1] < 24 && +tm[2] < 60) { time = `${pad(+tm[1])}:${tm[2]}`; rest = rest.replace(tm[0], ' '); }
+    // ohne «Lookbehind» geschrieben, damit es auch auf älteren iPhones (vor iOS 16.4) läuft
+    const tm = rest.match(/(^|\D)(\d{1,2})\s?[:h]\s?(\d{2})(?!\d)/);
+    if (tm && +tm[2] < 24 && +tm[3] < 60) { time = `${pad(+tm[2])}:${tm[3]}`; rest = rest.replace(tm[0], `${tm[1]} `); }
     let slot = '';
     for (const [re, id] of slotWords) if (re.test(rest)) { slot = id; break; }
     let sys = null, dia = null, pulse = null;
-    const bp = rest.match(/(?<!\d)(\d{2,3})\s*[\/\\|:\-]\s*(\d{2,3})(?!\d)/);
-    if (bp) { sys = +bp[1]; dia = +bp[2]; rest = rest.replace(bp[0], ' '); }
-    const nums = (rest.match(/(?<!\d)\d{2,3}(?!\d)/g) || []).map(Number);
+    const bp = rest.match(/(^|\D)(\d{2,3})\s*[\/\\|:\-]\s*(\d{2,3})(?!\d)/);
+    if (bp) { sys = +bp[2]; dia = +bp[3]; rest = rest.replace(bp[0], `${bp[1]} `); }
+    const nums = (rest.match(/\d+/g) || []).filter((x) => x.length >= 2 && x.length <= 3).map(Number);
     if (sys === null) {
       // ohne Schrägstrich: drei Zahlen hintereinander, z. B. «128 82 68»
       const i = nums.findIndex((n, k) => n >= 70 && n <= 260 && nums[k + 1] >= 35 && nums[k + 1] < n);

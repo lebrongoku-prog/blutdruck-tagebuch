@@ -18,6 +18,15 @@
 <main id="app" aria-live="polite"></main>
 <nav id="nav" class="nav" aria-label="Hauptmenü"></nav>
 <div id="toast" class="toast" role="status"></div>
+<script>
+// Falls die App nicht starten kann: Hinweis statt leerer Seite anzeigen
+window.addEventListener('error', function (e) {
+  var app = document.getElementById('app');
+  if (app && !app.children.length) {
+    app.innerHTML = '<h1>Die App konnte nicht starten</h1><p>Bitte Safari schliessen und neu öffnen. Hilft das nicht, das iPhone unter Einstellungen › Allgemein › Softwareupdate aktualisieren.</p><p style="color:#4A5058;font-size:14px">Fehler: ' + String(e.message).replace(/[<>&]/g, '') + '</p>';
+  }
+});
+</script>
 <script src="app.js"></script>
 </body>
 </html>
