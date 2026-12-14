@@ -717,7 +717,7 @@ function viewTrend() {
     <div class="stat"><span class="small">Ø Unten</span><b ${avg ? `data-count="${avg.dia}"` : ''}>${avg ? avg.dia : '–'}</b><span class="small">mmHg</span></div>
     <div class="stat"><span class="small">Ø Puls</span><b ${avg && avg.pulse ? `data-count="${avg.pulse}"` : ''}>${avg && avg.pulse ? avg.pulse : '–'}</b><span class="small">pro Min.</span></div>
   </div>
-  <button type="button" class="btn" data-act="go" data-v="report">${svg('print', 24, 2.2)}Bericht erstellen und per Mail senden</button>`;
+  <button type="button" class="btn" data-act="go" data-v="report" style="padding:10px 16px">${svg('print', 24, 2.2)}<span style="text-align:center;line-height:1.25">Bericht erstellen und<br>per Mail senden</span></button>`;
 }
 
 /* ---------- Bericht (drucken / als PDF sichern) ---------- */
