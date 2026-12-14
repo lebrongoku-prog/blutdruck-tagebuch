@@ -658,10 +658,17 @@ function trendRange(v) {
   if (from > to) [from, to] = [to, from];
   return [from, to];
 }
+// «1 Monat» = der ganze aktuelle Kalendermonat (1. bis Monatsende)
+function currentMonthRange() {
+  const t = parseYmd(logicalDay());
+  return [ymd(new Date(t.getFullYear(), t.getMonth(), 1)), ymd(new Date(t.getFullYear(), t.getMonth() + 1, 0))];
+}
 function trendPreset(from, to) {
   const today = logicalDay();
+  const [mFrom, mTo] = currentMonthRange();
+  if (from === mFrom && to === mTo) return 'month';
   if (to !== today) return 0;
-  return [14, 30, 90].find((n) => from === ymd(addDays(parseYmd(today), -(n - 1)))) || 0;
+  return [14, 90].find((n) => from === ymd(addDays(parseYmd(today), -(n - 1)))) || 0;
 }
 function rangeLabel(from, to) {
   const a = parseYmd(from), b = parseYmd(to);
@@ -679,7 +686,7 @@ function viewTrend() {
   const avg = average(days.flatMap((d) => d.list));
   return `
   <h1>Verlauf</h1>
-  ${segHtml([[14, '14 Tage'], [30, '30 Tage'], [90, '3 Monate']], n, view.prev, 'range')}
+  ${segHtml([[14, '14 Tage'], ['month', '1 Monat'], [90, '3 Monate']], n, view.prev, 'range')}
   <button type="button" class="period" data-act="tpick" aria-label="Zeitraum im Kalender wählen" style="margin-top:-6px">
     <span class="period-l">${rangeLabel(from, to)}${svg('down', 18, 2.6)}</span>
     <span class="small" style="font-size:16px">${days.length} ${days.length === 1 ? 'Tag' : 'Tage'} · im Kalender wählen</span></button>
@@ -1257,7 +1264,8 @@ document.addEventListener('click', (ev) => {
   }
   else if (a === 'range') {
     const today = logicalDay();
-    go({ name: 'trend', to: today, from: ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), prev: trendPreset(...trendRange(tabViews.trend)) }, 'soft');
+    const [from, to] = el.dataset.n === 'month' ? currentMonthRange() : [ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), today];
+    go({ name: 'trend', from, to, prev: trendPreset(...trendRange(tabViews.trend)) }, 'soft');
   }
   else if (a === 'ttoday') {
     const today = logicalDay();
