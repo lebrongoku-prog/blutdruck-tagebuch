@@ -662,8 +662,10 @@ function dailyRange(from, to) {
   }
   return out;
 }
-// Zeitraum im Verlauf: view.from/view.to (JJJJ-MM-TT), ohne Angabe die letzten 14 Tage
+// view.from/view.to (JJJJ-MM-TT)
+// Zeitraum im Verlauf; ohne Angabe der ganze aktuelle Monat («1 Monat»)
 function trendRange(v) {
+  if (!v.from && !v.to) return currentMonthRange();
   const today = logicalDay();
   let to = v.to || today, from = v.from || ymd(addDays(parseYmd(to), -13));
   if (from > to) [from, to] = [to, from];
