@@ -3,10 +3,10 @@
 Eine einfache Web-App fürs iPhone, mit der man den Blutdruck viermal täglich festhält (Morgen, Mittag, Abend, Nacht).
 
 - Alle Werte bleiben **nur auf dem iPhone** gespeichert. Es gibt keinen Server und kein Konto.
-- **Sicherung:** *Einstellungen › Sicherung senden* erstellt eine CSV-Datei mit allen Werten und öffnet das Teilen-Menü. Dort *Mail* wählen, Empfänger eintragen, senden. Die Datei lässt sich in Excel oder Numbers öffnen.
-- **Wiederherstellen:** Den Anhang der Sicherungs-Mail in «Dateien» sichern und unter *Einstellungen › Werte wiederherstellen* auswählen. Vorhandene Werte werden nicht überschrieben.
-- **Alte Werte per Foto einlesen:** Unter *Übersicht* oder *Einstellungen* eine Liste fotografieren. Die App zeigt jede erkannte Zeile zum Prüfen und Korrigieren an, gespeichert wird nur, was bestätigt wurde. Die Texterkennung (Tesseract.js) läuft auf dem iPhone selbst. Beim ersten Mal wird sie aus dem Internet geladen, das Foto selbst wird nicht hochgeladen.
-- **Bericht für die Ärztin:** Unter *Verlauf › Bericht für die Ärztin › Drucken / PDF*.
+- **Werte aus Datei einlesen:** Unter *Einstellungen* eine CSV-Datei (`Datum;Tageszeit;Uhrzeit;Oben;Unten;Puls;Notizen`) auswählen. Vorhandene Werte werden nicht überschrieben.
+- **Alte Werte per Foto einlesen:** Unter *Einstellungen* eine Liste fotografieren. Die App zeigt jede erkannte Zeile zum Prüfen und Korrigieren an, gespeichert wird nur, was bestätigt wurde. Die Texterkennung (Tesseract.js) läuft auf dem iPhone selbst. Beim ersten Mal wird sie aus dem Internet geladen, das Foto selbst wird nicht hochgeladen.
+- **Übersicht:** Monats- oder Wochenansicht (Standard: Monat), Zeitraum per Kalender wählbar.
+- **Bericht für die Ärztin:** Unter *Verlauf › Bericht für die Ärztin*, Zeitraum frei wählbar, *Als PDF teilen* öffnet das Teilen-Menü (Drucken, Mail, WhatsApp).
 
 ## Auf dem iPhone installieren
 

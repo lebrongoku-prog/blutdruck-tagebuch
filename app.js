@@ -1,6 +1,6 @@
 'use strict';
 /* Blutdruck-Tagebuch – alle Daten bleiben auf dem Gerät (localStorage).
-   Sicherung: per Knopfdruck als CSV-Datei über das Teilen-Menü (z. B. per Mail). */
+   Werte lassen sich aus einer CSV-Datei einlesen (Einstellungen). */
 
 const STORE_KEY = 'blutdruck.v1';
 const SLOTS = [
@@ -68,9 +68,9 @@ function defaults() { return { goodSys: 130, goodDia: 85, highSys: 140, highDia:
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (d && d.entries) return { entries: d.entries, settings: Object.assign(defaults(), d.settings || {}), lastBackup: d.lastBackup || null };
+    if (d && d.entries) return { entries: d.entries, settings: Object.assign(defaults(), d.settings || {}) };
   } catch (e) { /* beschädigt: neu beginnen */ }
-  return { entries: {}, settings: defaults(), lastBackup: null };
+  return { entries: {}, settings: defaults() };
 }
 let db = load();
 function save() {
@@ -295,7 +295,7 @@ function viewHome() {
       <h1>Heute</h1>
       <div class="sub">${done} von 4 Messungen erledigt</div>
     </div>
-    <button type="button" class="round" data-act="go" data-v="settings" aria-label="Einstellungen und Sicherung">${svg('gear', 26)}</button>
+    <button type="button" class="round" data-act="go" data-v="settings" aria-label="Einstellungen">${svg('gear', 26)}</button>
   </div>
   <div class="stack" style="gap:12px">${cards}</div>`;
 }
@@ -380,7 +380,7 @@ function saveEntry() {
   const k = keyOf(draft.day, draft.slot);
   const old = db.entries[k];
   // Schnellnotizen behalten, freie Notiz ersetzen. Semikolon und Zeilenumbruch würden die
-  // Sicherungsdatei (CSV) durcheinanderbringen, darum durch Komma bzw. Leerzeichen ersetzen.
+  // CSV-Datei (Einlesen) durcheinanderbringen, darum durch Komma bzw. Leerzeichen ersetzen.
   const note = String(draft.note || '').replace(/;/g, ',').replace(/\s+/g, ' ').trim();
   const tags = old ? (old.notes || []).filter((t) => NOTE_TAGS.includes(t)) : [];
   db.entries[k] = { sys, dia, pulse, time: old ? old.time : hm(new Date()), notes: note ? [...tags, note] : tags };
@@ -434,7 +434,7 @@ function viewSaved() {
    (ohne Angabe: heute). */
 function mondayOf(d) { return addDays(d, -((d.getDay() + 6) % 7)); }
 function overviewPeriod(v) {
-  const mode = v.mode || 'week';
+  const mode = v.mode || 'month';
   const at = parseYmd(v.at || logicalDay());
   const start = mode === 'month' ? new Date(at.getFullYear(), at.getMonth(), 1) : mondayOf(at);
   const end = mode === 'month' ? new Date(at.getFullYear(), at.getMonth() + 1, 0) : addDays(start, 6);
@@ -497,7 +497,7 @@ function viewWeek() {
 }
 function overviewGo(patch, mode = 'soft') {
   const cur = tabViews.week;
-  go({ name: 'week', mode: cur.mode || 'week', at: cur.at, ...patch }, mode);
+  go({ name: 'week', mode: cur.mode || 'month', at: cur.at, ...patch }, mode);
 }
 function overviewNav(d) {
   const p = overviewPeriod(tabViews.week);
@@ -697,8 +697,7 @@ function viewTrend() {
     <div class="stat"><span class="small">Ø Unten</span><b ${avg ? `data-count="${avg.dia}"` : ''}>${avg ? avg.dia : '–'}</b><span class="small">mmHg</span></div>
     <div class="stat"><span class="small">Ø Puls</span><b ${avg && avg.pulse ? `data-count="${avg.pulse}"` : ''}>${avg && avg.pulse ? avg.pulse : '–'}</b><span class="small">pro Min.</span></div>
   </div>
-  <button type="button" class="btn" data-act="go" data-v="report">${svg('print', 24, 2.2)}Bericht für die Ärztin</button>
-  <button type="button" class="btn secondary" data-act="backup">${svg('share', 24, 2.2)}Sicherung senden</button>`;
+  <button type="button" class="btn" data-act="go" data-v="report">${svg('print', 24, 2.2)}Bericht für die Ärztin</button>`;
 }
 
 /* ---------- Bericht (drucken / als PDF sichern) ---------- */
@@ -938,23 +937,10 @@ async function updateNow() {
 
 function viewSettings() {
   const s = db.settings;
-  const last = db.lastBackup ? `Zuletzt gesendet am ${dmy(new Date(db.lastBackup))}.` : 'Noch nie gesendet.';
   const num = (id, val) => `<input class="input" id="${id}" data-set="${id}" inputmode="numeric" pattern="[0-9]*" value="${val}" style="text-align:center;font-weight:700" aria-label="${id}">`;
   return `
   <button type="button" class="back" data-act="go" data-v="home">${svg('back', 22, 2.5)}Zurück</button>
   <h1>Einstellungen</h1>
-
-  <section class="card stack">
-    <h2>Sicherung</h2>
-    <div class="small">${last}</div>
-    <button type="button" class="btn" data-act="backup">${svg('share', 24, 2.2)}Sicherung senden</button>
-    <ol class="small" style="margin:0;padding-left:22px;font-size:16px;display:flex;flex-direction:column;gap:4px">
-      <li>Im Menü, das sich öffnet, auf <b>Mail</b> tippen.</li>
-      <li>Bei «An» die ersten Buchstaben des Namens tippen und die Adresse antippen.</li>
-      <li>Auf <b>Senden</b> tippen.</li>
-    </ol>
-    <div class="small">Die Werte sind als Datei angehängt. Diese lässt sich in Excel oder Numbers öffnen.</div>
-  </section>
 
   <section class="card stack">
     <h2>Alte Werte per Foto einlesen</h2>
@@ -963,12 +949,12 @@ function viewSettings() {
   </section>
 
   <section class="card stack">
-    <h2>Werte wiederherstellen</h2>
-    <div class="small">Zum Beispiel auf einem neuen iPhone: In der Sicherungs-Mail die angehängte Datei antippen, «Teilen» und «In Dateien sichern» wählen. Danach hier die Datei auswählen. Bereits vorhandene Werte bleiben unverändert.</div>
-    <label class="btn secondary" style="font-size:18px;min-height:52px">Sicherungsdatei auswählen<input type="file" id="restoreFile" accept=".csv,.txt,text/plain,text/csv" hidden></label>
+    <h2>Werte aus Datei einlesen</h2>
+    <div class="small">Eine Liste mit Werten als CSV-Datei (Datum;Tageszeit;Uhrzeit;Oben;Unten;Puls;Notizen) auswählen. Bereits vorhandene Werte bleiben unverändert.</div>
+    <label class="btn secondary" style="font-size:18px;min-height:52px">Datei auswählen<input type="file" id="restoreFile" accept=".csv,.txt,text/plain,text/csv" hidden></label>
     <details>
       <summary class="small" style="min-height:44px;display:flex;align-items:center;cursor:pointer">Oder Text einfügen</summary>
-      <textarea class="input" id="restoreText" placeholder="Inhalt der Sicherungsdatei hier einfügen"></textarea>
+      <textarea class="input" id="restoreText" placeholder="Inhalt der Datei hier einfügen"></textarea>
       <button type="button" class="btn secondary" data-act="restore" style="font-size:18px;min-height:52px;margin-top:8px">Text einlesen</button>
     </details>
   </section>
@@ -991,43 +977,6 @@ function viewSettings() {
   <div class="small" style="text-align:center">Alle Werte sind nur auf diesem iPhone gespeichert.</div>`;
 }
 
-function backupText() {
-  const order = Object.fromEntries(SLOTS.map((x, i) => [x.id, i]));
-  const keys = Object.keys(db.entries).sort((a, b) => {
-    const [da, sa] = a.split('|'), [dbb, sb] = b.split('|');
-    return da < dbb ? -1 : da > dbb ? 1 : order[sa] - order[sb];
-  });
-  const lines = keys.map((k) => {
-    const [day, slot] = k.split('|'); const e = db.entries[k];
-    return [dmy(parseYmd(day)), slotById(slot).name, e.time, e.sys, e.dia, e.pulse || '', (e.notes || []).join(', ')].join(';');
-  });
-  return {
-    count: keys.length,
-    csv: ['Datum;Tageszeit;Uhrzeit;Oben;Unten;Puls;Notizen', ...lines].join('\r\n')
-  };
-}
-async function sendBackup() {
-  const { count, csv } = backupText();
-  if (!count) { toast('Noch keine Werte zum Sichern.'); return; }
-  const name = `blutdruck-sicherung-${ymd(new Date())}.csv`;
-  // BOM, damit Excel Umlaute richtig anzeigt
-  const file = new File(['\uFEFF' + csv], name, { type: 'text/csv' });
-  const done = () => { db.lastBackup = new Date().toISOString(); save(); render(); };
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: `Blutdruck-Sicherung ${dmy(new Date())}` });
-      done();
-    } catch (e) {
-      if (e && e.name !== 'AbortError') toast('Teilen hat nicht geklappt. Bitte nochmals versuchen.');
-    }
-  } else {
-    // Geräte ohne Teilen-Menü (z. B. Computer): Datei herunterladen
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file); a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    done();
-  }
-}
 function restoreFrom(text) {
   const names = Object.fromEntries(SLOTS.map((s) => [s.name.toLowerCase(), s.id]));
   const re = /^(\d{2})\.(\d{2})\.(\d{4});([A-Za-z]+);(\d{1,2}:\d{2})?;(\d{2,3});(\d{2,3});(\d{0,3});?(.*)$/;
@@ -1336,7 +1285,6 @@ document.addEventListener('click', (ev) => {
   }
   else if (a === 'update') updateNow();
   else if (a === 'pdf') shareReportPdf();
-  else if (a === 'backup') sendBackup();
   else if (a === 'restore') restoreFrom(document.getElementById('restoreText').value);
   else if (a === 'scan') startScan();
   else if (a === 'scanback') scanBack();
