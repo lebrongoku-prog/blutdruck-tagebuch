@@ -299,6 +299,13 @@ select.input { -webkit-appearance: none; appearance: none; background: var(--car
 /* Bericht drucken */
 .report table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .report th, .report td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; }
+.report .wk th, .report .wk td { text-align: center; padding: 0 2px; }
+.report .wk th[scope="row"] { text-align: left; padding-left: 6px; }
+.report .wk .c { font-size: 13px; padding: 3px 3px; }
+.report .wk .dayname { font-size: 16px; }
+.report .wk .daynum { font-size: 13px; }
+.report .wk tr.nt td { height: auto; text-align: left; padding: 4px 10px 8px; font-size: 14px; color: var(--muted); }
+.report .wk tr:has(+ tr.nt) th, .report .wk tr:has(+ tr.nt) td { border-bottom: none; }
 @media print {
   body { background: #fff; font-size: 12pt; }
   .nav, .no-print, .toast { display: none !important; }

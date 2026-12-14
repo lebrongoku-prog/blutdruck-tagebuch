@@ -748,22 +748,40 @@ function reportData(from, to) {
   }
   return { days, avg: average(days.flatMap((d) => d.list)), count: days.reduce((a, d) => a + d.list.length, 0) };
 }
+// Alle Tage des Zeitraums (wie in der Übersicht), je Tag die vier Tageszeiten und die Notizen
+function reportGrid(from, to) {
+  const out = [];
+  for (let d = parseYmd(from); ymd(d) <= to; d = addDays(d, 1)) {
+    const day = ymd(d);
+    const cells = SLOTS.map((s) => db.entries[keyOf(day, s.id)] || null);
+    const notes = SLOTS.map((s, i) => {
+      const e = cells[i];
+      const t = e && e.notes && e.notes.length ? e.notes.join(', ') : '';
+      return t ? `${s.name}: ${t}` : '';
+    }).filter(Boolean).join('  ·  ');
+    out.push({ day, d, cells, notes });
+  }
+  return out;
+}
 function reportParts(from, to, prev) {
-  const { days, avg, count } = reportData(from, to);
-  const rows = days.map((d) => {
-    const dt = parseYmd(d.day);
-    return SLOTS.map((s) => {
-      const e = db.entries[keyOf(d.day, s.id)];
-      if (!e) return '';
-      return `<tr><td>${WD_SHORT[dt.getDay()]} ${dmy(dt)}</td><td>${s.name} ${esc(e.time)}</td><td><b>${e.sys}/${e.dia}</b></td><td>${e.pulse || '–'}</td><td>${rate(e).label}</td><td>${esc((e.notes || []).join(', '))}</td></tr>`;
+  const { avg, count } = reportData(from, to);
+  const grid = reportGrid(from, to);
+  const rows = count ? grid.map((g, i) => {
+    const cells = g.cells.map((e) => {
+      if (!e) return '<td><span class="small">–</span></td>';
+      const r = rate(e);
+      return `<td><span class="cv"><span class="c ${r.cls}">${r.mark}${e.sys}/${e.dia}</span>${e.pulse ? `<span class="pl">${e.pulse}</span>` : ''}</span></td>`;
     }).join('');
-  }).join('');
+    const sep = g.d.getDay() === 1 && i > 0 ? ' wk-sep' : '';
+    return `<tr class="${sep}"><th scope="row"><span class="dayname">${WD_SHORT[g.d.getDay()]}</span><span class="daynum">${g.d.getDate()}.${g.d.getMonth() + 1}.</span></th>${cells}</tr>`
+      + (g.notes ? `<tr class="nt"><td colspan="5">${esc(g.notes)}</td></tr>` : '');
+  }).join('') : '';
   const cur = reportPreset(from, to);
   return {
     head: `Zeitraum ${dmy(parseYmd(from))} – ${dmy(parseYmd(to))} · erstellt am ${dmy(new Date())}`,
     seg: segHtml([['month', '1 Monat'], [90, '3 Monate']], cur, prev ?? cur, 'rrange'),
     body: `${avg ? `<div><b>Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}</b> · ${count} ${count === 1 ? 'Messung' : 'Messungen'}</div>` : ''}
-    ${rows ? `<div style="overflow-x:auto"><table><thead><tr><th>Datum</th><th>Zeit</th><th>Wert</th><th>Puls</th><th>Bereich</th><th>Notiz</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}`
+    ${rows ? `<table class="wk"><thead><tr><th scope="col" style="width:14%;text-align:left;padding-left:10px">Tag</th>${SLOTS.map((s) => `<th scope="col" style="width:21.5%">${s.name}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}`
   };
 }
 function viewReport() {
@@ -848,43 +866,69 @@ function buildReportPdf(from, to) {
   const text = (x, yy, t, size = 10, bold = false, rgb = '0.12 0.14 0.16') =>
     ops.push(`BT ${rgb} rg /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${pdfChars(t)}) Tj ET`);
   const line = (x1, y1, x2, y2, grey = 0.82, w = 0.6) => ops.push(`${grey} G ${w} w ${x1} ${y1.toFixed(1)} m ${x2} ${y2.toFixed(1)} l S`);
-  const cols = [[L, 'Datum'], [148, 'Tageszeit'], [232, 'Wert'], [292, 'Puls'], [332, 'Bereich'], [418, 'Notiz']];
+  // Spalten wie in der Übersicht: Tag | Morgen | Mittag | Abend | Nacht
+  const dayW = 78, slotW = (R - L - dayW) / 4;
+  const sx = (i) => L + dayW + i * slotW;
+  const rect = (x, yy, w, h, rgb) => ops.push(`${rgb} rg ${x.toFixed(1)} ${yy.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+  const center = (cx, yy, t, size, bold, rgb) => text(cx - pdfWidth(t, size, bold) / 2, yy, t, size, bold, rgb);
   const head = () => {
-    ops.push(`0.93 g ${L} ${(y - 6).toFixed(1)} ${R - L} 20 re f`);
-    cols.forEach(([x, t]) => text(x + 4, y, t, 9.5, true, '0.29 0.31 0.35'));
-    y -= 22;
+    rect(L, y - 6, R - L, 20, '0.93 0.93 0.93');
+    text(L + 6, y, 'Tag', 9.5, true, '0.29 0.31 0.35');
+    SLOTS.forEach((s, i) => center(sx(i) + slotW / 2, y, s.name, 9.5, true, '0.29 0.31 0.35'));
+    y -= 20;
   };
   const newPage = () => { if (ops.length) pages.push(ops); ops = []; y = H - 60; };
+  const fill = { gut: '0.89 0.95 0.90', erhoeht: '1 0.95 0.84', hoch: '0.99 0.88 0.88' };
+  const ink = { gut: '0.12 0.36 0.18', erhoeht: '0.55 0.32 0.02', hoch: '0.70 0.10 0.10' };
+  // kleines Dreieck nach oben (Zeichen ↑ gibt es in der PDF-Grundschrift nicht)
+  const arrow = (x, yy, rgb) => ops.push(`${rgb} rg ${x.toFixed(1)} ${yy.toFixed(1)} m ${(x + 7).toFixed(1)} ${yy.toFixed(1)} l ${(x + 3.5).toFixed(1)} ${(yy + 7).toFixed(1)} l f`);
 
   newPage();
   text(L, y, 'Blutdruck-Protokoll', 22, true); y -= 24;
   text(L, y, `Zeitraum ${dmy(parseYmd(from))} – ${dmy(parseYmd(to))}  ·  erstellt am ${dmy(new Date())}`, 11, false, '0.29 0.31 0.35'); y -= 18;
-  if (avg) { text(L, y, `Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}  ·  ${count} ${count === 1 ? 'Messung' : 'Messungen'}`, 11, true); y -= 16; }
-  text(L, y, `Bereiche: gut unter ${g.goodSys}/${g.goodDia}, leicht erhöht ab ${g.goodSys}/${g.goodDia}, hoch ab ${g.highSys}/${g.highDia} mmHg`, 9.5, false, '0.29 0.31 0.35'); y -= 28;
-  if (!days.length) text(L, y, 'Keine Werte in diesem Zeitraum.', 11);
-  else head();
-  const colors = { gut: '0.12 0.36 0.18', erhoeht: '0.62 0.36 0.02', hoch: '0.70 0.10 0.10' };
-  days.forEach((d) => {
-    const dt = parseYmd(d.day);
-    SLOTS.forEach((s, i) => {
-      const e = db.entries[keyOf(d.day, s.id)];
-      if (!e) return;
-      const notes = pdfWrap((e.notes || []).join(', '), 9.5, R - cols[5][0] - 6);
-      const extra = Math.max(0, notes.length - 1) * 12;
-      if (y - extra < 70) { newPage(); head(); }
-      const r = rate(e);
-      const first = d.list[0] === e;
-      text(cols[0][0] + 4, y, first ? `${WD_SHORT[dt.getDay()]} ${dmy(dt)}` : '', 10, first);
-      text(cols[1][0] + 4, y, `${s.name}${e.time ? ' ' + e.time : ''}`, 10);
-      text(cols[2][0] + 4, y, `${e.sys}/${e.dia}`, 10.5, true);
-      text(cols[3][0] + 4, y, e.pulse ? String(e.pulse) : '–', 10);
-      text(cols[4][0] + 4, y, r.label, 10, r.cls !== 'gut', colors[r.cls]);
-      notes.forEach((n, k) => text(cols[5][0] + 4, y - k * 12, n, 9.5, false, '0.29 0.31 0.35'));
-      const last = d.list[d.list.length - 1] === e;
-      line(L, y - 6 - extra, R, y - 6 - extra, last ? 0.7 : 0.88, last ? 0.8 : 0.4);
-      y -= 19 + extra;
-    });
+  if (avg) { text(L, y, `Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}  ·  ${count} ${count === 1 ? 'Messung' : 'Messungen'}`, 11, true); y -= 18; }
+  // Legende mit Farbfeldern
+  let lx = L;
+  [['gut', `Gut (unter ${g.goodSys}/${g.goodDia})`], ['erhoeht', `Leicht erhöht (ab ${g.goodSys}/${g.goodDia})`], ['hoch', `! Hoch (ab ${g.highSys}/${g.highDia})`]].forEach(([c, t]) => {
+    rect(lx, y - 3, 14, 12, fill[c]);
+    if (c === 'erhoeht') arrow(lx + 3.5, y - 0.5, ink[c]);
+    text(lx + 18, y, t, 9, false, ink[c]); lx += 18 + pdfWidth(t, 9, false) + 18;
   });
+  y -= 14;
+  text(L, y, 'Oben/Unten in mmHg, darunter Puls pro Minute. Notizen stehen unter dem jeweiligen Tag.', 9, false, '0.45 0.47 0.5'); y -= 24;
+  if (!days.length) text(L, y, 'Keine Werte in diesem Zeitraum.', 11);
+  else {
+    head();
+    reportGrid(from, to).forEach((row, ri) => {
+      const notes = row.notes ? pdfWrap(`Notizen – ${row.notes}`, 8.5, R - L - dayW - 8) : [];
+      const rowH = 30, notesH = notes.length * 11;
+      if (y - rowH - notesH < 60) { newPage(); head(); }
+      const top = y + 14;
+      // Tag
+      text(L + 6, top - 13, WD_SHORT[row.d.getDay()], 10, true);
+      text(L + 6, top - 25, dmy(row.d), 8.5, false, '0.29 0.31 0.35');
+      row.cells.forEach((e, i) => {
+        const cx = sx(i) + slotW / 2;
+        if (!e) { center(cx, top - 18, '–', 10, false, '0.6 0.6 0.6'); return; }
+        const r = rate(e);
+        const val = `${r.cls === 'hoch' ? '! ' : ''}${e.sys}/${e.dia}`;
+        const aw = r.cls === 'erhoeht' ? 10 : 0;
+        const vw = pdfWidth(val, 11, true) + aw;
+        rect(cx - vw / 2 - 5, top - 16, vw + 10, 15, fill[r.cls]);
+        if (aw) arrow(cx - vw / 2, top - 12, ink[r.cls]);
+        text(cx - vw / 2 + aw, top - 12, val, 11, true, ink[r.cls]);
+        const sub = [e.pulse ? `Puls ${e.pulse}` : '', e.time || ''].filter(Boolean).join('  ·  ');
+        if (sub) center(cx, top - 26, sub, 8, false, '0.4 0.42 0.45');
+      });
+      notes.forEach((n, k) => text(L + dayW + 4, top - rowH - 6 - k * 11, n, 8.5, false, '0.29 0.31 0.35'));
+      const bottom = top - rowH - notesH - (notes.length ? 4 : 0);
+      // Trennlinie; vor einem Montag kräftiger (Wochenbeginn)
+      const next = addDays(row.d, 1);
+      const weekEnd = next.getDay() === 1;
+      line(L, bottom, R, bottom, weekEnd ? 0.55 : 0.85, weekEnd ? 1.2 : 0.4);
+      y = bottom - 14;
+    });
+  }
   pages.push(ops);
 
   // PDF-Objekte zusammensetzen
