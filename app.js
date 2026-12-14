@@ -472,7 +472,9 @@ function viewWeek() {
       if (!e) return tap('<span class="small">–</span>', 'keine Messung, nachtragen');
       all.push(e);
       const r = rate(e);
-      return tap(`<span class="c ${r.cls}">${r.mark}${e.sys}/${e.dia}</span>`, `${e.sys} zu ${e.dia}, ${r.label}, ändern`);
+      const pulse = e.pulse ? `<span class="pl">${e.pulse}</span>` : '';
+      return tap(`<span class="cv"><span class="c ${r.cls}">${r.mark}${e.sys}/${e.dia}</span>${pulse}</span>`,
+        `${e.sys} zu ${e.dia}${e.pulse ? `, Puls ${e.pulse}` : ''}, ${r.label}, ändern`);
     }).join('');
     const weekSep = p.mode === 'month' && d.getDay() === 1 && i > 0 ? ' wk-sep' : '';
     rows += `<tr class="${day === today ? 'today' : ''}${weekSep} rise" style="--d:${Math.min(i + 1, 10)}"><th scope="row"><span class="dayname" style="${day === today ? 'color:var(--accent)' : ''}">${WD_SHORT[d.getDay()]}</span><span class="daynum">${d.getDate()}.</span></th>${cells}</tr>`;
