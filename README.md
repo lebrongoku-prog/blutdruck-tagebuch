@@ -6,7 +6,7 @@ Eine einfache Web-App fürs iPhone, mit der man den Blutdruck viermal täglich f
 - **Werte aus Datei einlesen:** Unter *Einstellungen* eine CSV-Datei (`Datum;Tageszeit;Uhrzeit;Oben;Unten;Puls;Notizen`) auswählen. Vorhandene Werte werden nicht überschrieben.
 - **Alte Werte per Foto einlesen:** Unter *Einstellungen* eine Liste fotografieren. Die App zeigt jede erkannte Zeile zum Prüfen und Korrigieren an, gespeichert wird nur, was bestätigt wurde. Die Texterkennung (Tesseract.js) läuft auf dem iPhone selbst. Beim ersten Mal wird sie aus dem Internet geladen, das Foto selbst wird nicht hochgeladen.
 - **Übersicht:** Monats- oder Wochenansicht (Standard: Monat), Zeitraum per Kalender wählbar.
-- **Bericht für die Ärztin:** Unter *Verlauf › Bericht für die Ärztin*, Zeitraum frei wählbar, *Als PDF teilen* öffnet das Teilen-Menü (Drucken, Mail, WhatsApp).
+- **Bericht für die Ärztin:** Unter *Verlauf › Bericht erstellen und per Mail senden*, Zeitraum frei wählbar, *Als PDF teilen* öffnet das Teilen-Menü (Drucken, Mail, WhatsApp).
 
 ## Auf dem iPhone installieren
 

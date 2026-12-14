@@ -717,7 +717,7 @@ function viewTrend() {
     <div class="stat"><span class="small">Ø Unten</span><b ${avg ? `data-count="${avg.dia}"` : ''}>${avg ? avg.dia : '–'}</b><span class="small">mmHg</span></div>
     <div class="stat"><span class="small">Ø Puls</span><b ${avg && avg.pulse ? `data-count="${avg.pulse}"` : ''}>${avg && avg.pulse ? avg.pulse : '–'}</b><span class="small">pro Min.</span></div>
   </div>
-  <button type="button" class="btn" data-act="go" data-v="report">${svg('print', 24, 2.2)}Bericht für die Ärztin</button>`;
+  <button type="button" class="btn" data-act="go" data-v="report">${svg('print', 24, 2.2)}Bericht erstellen und per Mail senden</button>`;
 }
 
 /* ---------- Bericht (drucken / als PDF sichern) ---------- */
@@ -736,7 +736,8 @@ function reportPreset(from, to) {
 }
 function reportData(from, to) {
   const days = [];
-  for (let d = parseYmd(to); ymd(d) >= from; d = addDays(d, -1)) {
+  // aufsteigend: vom ersten bis zum letzten Tag
+  for (let d = parseYmd(from); ymd(d) <= to; d = addDays(d, 1)) {
     const day = ymd(d);
     const list = SLOTS.map((s) => db.entries[keyOf(day, s.id)]).filter(Boolean);
     if (list.length) days.push({ day, list });
@@ -776,11 +777,11 @@ function viewReport() {
         <label><span class="small">Von</span><input type="date" class="input" id="repFrom" value="${from}" max="${today}"></label>
         <label><span class="small">Bis</span><input type="date" class="input" id="repTo" value="${to}" max="${today}"></label>
       </div>
+      <button type="button" class="btn" data-act="pdf">${svg('share', 24, 2.2)}Als PDF teilen</button>
+      <div class="hint">Im Menü, das sich öffnet, <b>Mail</b> wählen, oder <b>Drucken</b>, <b>WhatsApp</b> bzw. <b>In Dateien sichern</b>.</div>
     </div>
     <div class="stack" id="repBody">${p.body}</div>
-  </div>
-  <div class="hint no-print">Auf «Als PDF teilen» tippen. Im Menü, das sich öffnet, <b>Drucken</b>, <b>Mail</b>, <b>WhatsApp</b> oder <b>In Dateien sichern</b> wählen.</div>
-  <button type="button" class="btn no-print" data-act="pdf">${svg('share', 24, 2.2)}Als PDF teilen</button>`;
+  </div>`;
 }
 // Nach Eingabe im Datumsfeld nur Kopfzeile, Auswahl und Tabelle neu zeichnen. Die Datumsfelder
 // selbst bleiben stehen, sonst schliesst sich auf dem iPhone die Datumsauswahl.
