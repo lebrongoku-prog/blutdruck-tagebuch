@@ -721,8 +721,11 @@ function viewTrend() {
 }
 
 /* ---------- Bericht (drucken / als PDF sichern) ---------- */
-// Zeitraum frei wählbar (Von/Bis). Ohne Angabe: die letzten 30 Tage.
+// Zeitraum frei wählbar (Von/Bis). Ohne Angabe: «1 Monat» = aktueller Monat vom 1. bis heute
+// (ein Bericht enthält keine künftigen Tage).
+function reportMonthRange() { return [currentMonthRange()[0], logicalDay()]; }
 function reportRange(v) {
+  if (!v.from && !v.to) return reportMonthRange();
   const today = logicalDay();
   let to = v.to || today;
   let from = v.from || ymd(addDays(parseYmd(to), -29));
@@ -732,7 +735,8 @@ function reportRange(v) {
 function reportPreset(from, to) {
   const today = logicalDay();
   if (to !== today) return 0;
-  return [30, 90].find((n) => from === ymd(addDays(parseYmd(today), -(n - 1)))) || 0;
+  if (from === reportMonthRange()[0]) return 'month';
+  return [90].find((n) => from === ymd(addDays(parseYmd(today), -(n - 1)))) || 0;
 }
 function reportData(from, to) {
   const days = [];
@@ -757,7 +761,7 @@ function reportParts(from, to, prev) {
   const cur = reportPreset(from, to);
   return {
     head: `Zeitraum ${dmy(parseYmd(from))} – ${dmy(parseYmd(to))} · erstellt am ${dmy(new Date())}`,
-    seg: segHtml([[30, '30 Tage'], [90, '3 Monate']], cur, prev ?? cur, 'rrange'),
+    seg: segHtml([['month', '1 Monat'], [90, '3 Monate']], cur, prev ?? cur, 'rrange'),
     body: `${avg ? `<div><b>Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}</b> · ${count} ${count === 1 ? 'Messung' : 'Messungen'}</div>` : ''}
     ${rows ? `<div style="overflow-x:auto"><table><thead><tr><th>Datum</th><th>Zeit</th><th>Wert</th><th>Puls</th><th>Bereich</th><th>Notiz</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}`
   };
@@ -1304,7 +1308,8 @@ document.addEventListener('click', (ev) => {
   }
   else if (a === 'rrange') {
     const today = logicalDay();
-    go({ name: 'report', to: today, from: ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), prev: reportPreset(...reportRange(view)) }, 'soft');
+    const [from, to] = el.dataset.n === 'month' ? reportMonthRange() : [ymd(addDays(parseYmd(today), -(+el.dataset.n - 1))), today];
+    go({ name: 'report', from, to, prev: reportPreset(...reportRange(view)) }, 'soft');
   }
   else if (a === 'update') updateNow();
   else if (a === 'pdf') shareReportPdf();
