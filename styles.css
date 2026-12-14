@@ -169,6 +169,11 @@ h2 { margin: 0; font-size: 21px; }
 .wk thead th { height: 40px; font-size: 14px; color: var(--muted); font-weight: 700; }
 .wk tbody tr:last-child th, .wk tbody tr:last-child td { border-bottom: none; }
 .wk th[scope="row"] { text-align: left; padding-left: 10px; }
+.wk td.tap { padding: 0; }
+.wk .cellbtn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 51px; padding: 0 2px; border: none; background: none; font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wk .cellbtn:active { background: rgba(29, 78, 137, .12); }
+.wk .cellbtn:active .c { transform: scale(.94); }
+.wk .c { transition: transform .12s; }
 .wk .today th, .wk .today td { background: #EAF0F8; }
 .wk .c { display: inline-block; font-size: 14px; font-weight: 700; padding: 4px 5px; border-radius: 8px; white-space: nowrap; }
 .dayname { font-size: 17px; font-weight: 700; display: block; line-height: 1.1; }

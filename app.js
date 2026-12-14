@@ -98,6 +98,8 @@ let draft = null;
 
 // mode: 'screen' = Bildschirmwechsel mit Einblenden, 'soft' = nur Inhalte animieren, '' = ohne Animation
 function go(v, mode = 'screen') { view = v; render(mode); if (mode === 'screen') window.scrollTo(0, 0); }
+// Zurück zu einer Seite: Tabs behalten ihren letzten Zustand (z. B. Übersicht im November)
+function goBack(name, mode) { go(TABS.includes(name) ? { ...tabViews[name] } : { name }, mode); }
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function toast(msg) {
   $toast.textContent = msg; $toast.classList.add('show');
@@ -137,6 +139,7 @@ function renderNav(active = TABS.includes(view.name) ? view.name : '') {
    wird nur mitgelesen, welcher Tab vorne ist. Ein Tipp auf die Tableiste fährt mit derselben
    Bewegung hinüber (320 ms, ease-out), wie in FitTrack «wischeZuTab». */
 const TABS = ['home', 'week', 'trend'];
+const tabScroll = {};
 const tabViews = { home: { name: 'home' }, week: { name: 'week' }, trend: { name: 'trend' } };
 const WISCH_MS = 320;
 let suppressTabSync = false;
@@ -223,6 +226,8 @@ function refreshTabs() {
 }
 
 function render(mode = '') {
+  // Scroll-Position der Tabs merken, bevor eine Vollbild-Seite sie ersetzt
+  if (!TABS.includes(view.name) && $tabs()) TABS.forEach((n, i) => { tabScroll[n] = $tabs().children[i].scrollTop; });
   const fullScreen = ['entry', 'saved', 'settings', 'report', 'scan'].includes(view.name);
   document.body.classList.toggle('no-nav', fullScreen);
   const isTab = TABS.includes(view.name);
@@ -238,6 +243,7 @@ function render(mode = '') {
       $app.innerHTML = `<div id="tabs" class="tabs">${TABS.map((n) =>
         `<section class="tabpage" data-tab="${n}"><div class="page">${pageHtml(n)}</div></section>`).join('')}</div>`;
       tabsJump($tabs(), view.name);
+      TABS.forEach((n, i) => { $tabs().children[i].scrollTop = tabScroll[n] || 0; });
       initTabSwipe($tabs());
     }
   } else {
@@ -301,13 +307,13 @@ function viewHome() {
 }
 
 /* ---------- Wert eintippen ---------- */
-function openEntry(day, slot) {
+function openEntry(day, slot, from = 'home') {
   const e = db.entries[keyOf(day, slot)];
   // Freie Notiz = alle Notizen, die keine der Schnellnotizen («Schwindel» usw.) sind
   const note = e ? (e.notes || []).filter((t) => !NOTE_TAGS.includes(t)).join(', ') : '';
   draft = e
-    ? { day, slot, sys: String(e.sys), dia: String(e.dia), pulse: e.pulse ? String(e.pulse) : '', note, active: 'sys', error: '', existing: true }
-    : { day, slot, sys: '', dia: '', pulse: '', note: '', active: 'sys', error: '', existing: false };
+    ? { day, slot, from, sys: String(e.sys), dia: String(e.dia), pulse: e.pulse ? String(e.pulse) : '', note, active: 'sys', error: '', existing: true }
+    : { day, slot, from, sys: '', dia: '', pulse: '', note: '', active: 'sys', error: '', existing: false };
   if (e) draft.fresh = true; // erste Ziffer ersetzt den alten Wert
   go({ name: 'entry' });
 }
@@ -355,10 +361,11 @@ function viewEntry() {
   }).join('');
   const ready = draft.sys && draft.dia;
   return `
-  <button type="button" class="back" data-act="go" data-v="home">${svg('back', 22, 2.5)}Zurück</button>
+  <button type="button" class="back" data-act="go" data-v="${draft.from || 'home'}">${svg('back', 22, 2.5)}Zurück</button>
   <div class="stack" style="gap:2px">
-    <h1 style="font-size:32px">${s.name} ${draft.existing ? 'ändern' : 'messen'}</h1>
-    <div class="sub">${isToday ? 'Heute' : `${WD[d.getDay()]}, ${dmy(d)}`} · Zahlen vom Messgerät abtippen</div>
+    ${isToday ? '' : `<div class="sub" style="font-weight:700;color:var(--accent)">${WD[d.getDay()]}, ${d.getDate()}. ${MONTHS[d.getMonth()]} ${d.getFullYear()}</div>`}
+    <h1 style="font-size:32px">${s.name} ${draft.existing ? 'ändern' : (isToday ? 'messen' : 'nachtragen')}</h1>
+    <div class="sub">${isToday ? 'Heute · ' : ''}Zahlen vom Messgerät abtippen</div>
   </div>
   <div class="stack ${draft.shake ? 'shake' : ''}">${fields}</div>
   ${draft.error ? `<div class="error pop-in" role="alert">${esc(draft.error)}</div>` : ''}
@@ -383,9 +390,9 @@ function saveEntry() {
   // CSV-Datei (Einlesen) durcheinanderbringen, darum durch Komma bzw. Leerzeichen ersetzen.
   const note = String(draft.note || '').replace(/;/g, ',').replace(/\s+/g, ' ').trim();
   const tags = old ? (old.notes || []).filter((t) => NOTE_TAGS.includes(t)) : [];
-  db.entries[k] = { sys, dia, pulse, time: old ? old.time : hm(new Date()), notes: note ? [...tags, note] : tags };
+  db.entries[k] = { sys, dia, pulse, time: old ? old.time : (draft.day === logicalDay() ? hm(new Date()) : ''), notes: note ? [...tags, note] : tags };
   save();
-  go({ name: 'saved', key: k });
+  go({ name: 'saved', key: k, from: draft.from || 'home' });
 }
 
 /* ---------- Gespeichert ---------- */
@@ -409,7 +416,7 @@ function viewSaved() {
   <div class="stack" style="align-items:center;text-align:center;padding-top:16px">
     <div class="check-pop" style="width:84px;height:84px;border-radius:42px;background:var(--good);color:#fff;display:flex;align-items:center;justify-content:center"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="draw" pathLength="1" d="M20 6 9 17l-5-5"/></svg></div>
     <h1>Gespeichert</h1>
-    <div class="sub">${slotById(slot).name} · ${WD[d.getDay()]}${e.time ? `, ${esc(e.time)} Uhr` : ''}</div>
+    <div class="sub">${slotById(slot).name} · ${WD[d.getDay()]}${day === logicalDay() ? '' : `, ${d.getDate()}. ${MONTHS[d.getMonth()]}`}${e.time ? `, ${esc(e.time)} Uhr` : ''}</div>
   </div>
   <div class="card stack rise" style="gap:14px;--d:2">
     <div class="grid3" style="text-align:center">
@@ -425,7 +432,7 @@ function viewSaved() {
     ${(() => { const free = (e.notes || []).filter((t) => !NOTE_TAGS.includes(t)).join(', ');
       return free ? `<div class="card" style="padding:12px 14px"><div class="small">Deine Notiz</div><div>${esc(free)}</div></div>` : ''; })()}
   </div>
-  <button type="button" class="btn" data-act="go" data-v="home">Fertig</button>`;
+  <button type="button" class="btn" data-act="go" data-v="${view.from || 'home'}">Fertig</button>`;
 }
 
 /* ---------- Woche ---------- */
@@ -460,10 +467,12 @@ function viewWeek() {
     const d = addDays(p.start, i); const day = ymd(d);
     const cells = SLOTS.map((s) => {
       const e = db.entries[keyOf(day, s.id)];
-      if (!e) return `<td><span class="small" aria-label="keine Messung">–</span></td>`;
+      const tap = (inner, label) => day > today ? `<td>${inner}</td>`
+        : `<td class="tap"><button type="button" class="cellbtn" data-act="cell" data-day="${day}" data-slot="${s.id}" aria-label="${s.name}, ${d.getDate()}. ${MONTHS[d.getMonth()]}: ${label}">${inner}</button></td>`;
+      if (!e) return tap('<span class="small">–</span>', 'keine Messung, nachtragen');
       all.push(e);
       const r = rate(e);
-      return `<td><span class="c ${r.cls}" aria-label="${e.sys} zu ${e.dia}, ${r.label}">${r.mark}${e.sys}/${e.dia}</span></td>`;
+      return tap(`<span class="c ${r.cls}">${r.mark}${e.sys}/${e.dia}</span>`, `${e.sys} zu ${e.dia}, ${r.label}, ändern`);
     }).join('');
     const weekSep = p.mode === 'month' && d.getDay() === 1 && i > 0 ? ' wk-sep' : '';
     rows += `<tr class="${day === today ? 'today' : ''}${weekSep} rise" style="--d:${Math.min(i + 1, 10)}"><th scope="row"><span class="dayname" style="${day === today ? 'color:var(--accent)' : ''}">${WD_SHORT[d.getDay()]}</span><span class="daynum">${d.getDate()}.</span></th>${cells}</tr>`;
@@ -1229,13 +1238,14 @@ document.addEventListener('click', (ev) => {
   if (!el || el.disabled) return;
   const a = el.dataset.act;
   if (a === 'tab' && $tabs()) wischeZuTab(el.dataset.v);
-  else if (a === 'tab' || a === 'go') go({ name: el.dataset.v });
+  else if (a === 'tab' || a === 'go') goBack(el.dataset.v);
+  else if (a === 'cell') openEntry(el.dataset.day, el.dataset.slot, 'week');
   else if (a === 'open') openEntry(logicalDay(), el.dataset.slot);
   else if (a === 'field') { draft.justActive = draft.active !== el.dataset.f; draft.active = el.dataset.f; draft.fresh = !!draft[draft.active]; render(); }
   else if (a === 'key') press(el.dataset.k);
   else if (a === 'save') saveEntry();
   else if (a === 'delete') {
-    if (confirm('Diese Messung wirklich löschen?')) { delete db.entries[keyOf(draft.day, draft.slot)]; save(); toast('Messung gelöscht.'); go({ name: 'home' }); }
+    if (confirm('Diese Messung wirklich löschen?')) { delete db.entries[keyOf(draft.day, draft.slot)]; save(); toast('Messung gelöscht.'); goBack(draft.from || 'home'); }
   }
   else if (a === 'note') {
     const e = db.entries[view.key]; const t = el.dataset.t;
@@ -1424,7 +1434,7 @@ function edgeEnd(e, cancelled) {
   $app.style.transform = close ? 'translateX(100%)' : 'translateX(0)';
   setTimeout(() => {
     if (close) {
-      const done = g.target.kind === 'scan' ? scanBack('') : (go({ name: g.target.name }, ''), true);
+      const done = g.target.kind === 'scan' ? scanBack('') : (goBack(g.target.name, ''), true);
       if (done) window.scrollTo(0, 0);
     }
     edgeReset();
