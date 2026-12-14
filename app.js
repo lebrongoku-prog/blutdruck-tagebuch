@@ -800,7 +800,6 @@ function viewReport() {
         <label><span class="small">Bis</span><input type="date" class="input" id="repTo" value="${to}" max="${today}"></label>
       </div>
       <button type="button" class="btn" data-act="pdf">${svg('share', 24, 2.2)}Als PDF teilen</button>
-      <div class="hint">Im Menü, das sich öffnet, <b>Mail</b> wählen, oder <b>Drucken</b>, <b>WhatsApp</b> bzw. <b>In Dateien sichern</b>.</div>
     </div>
     <div class="stack" id="repBody">${p.body}</div>
   </div>`;
