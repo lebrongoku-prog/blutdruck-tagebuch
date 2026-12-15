@@ -304,8 +304,14 @@ select.input { -webkit-appearance: none; appearance: none; background: var(--car
 .report .wk .c { font-size: 13px; padding: 3px 3px; }
 .report .wk .dayname { font-size: 16px; }
 .report .wk .daynum { font-size: 13px; }
-.report .wk tr.nt td { height: auto; text-align: left; padding: 4px 10px 8px; font-size: 14px; color: var(--muted); }
-.report .wk tr:has(+ tr.nt) th, .report .wk tr:has(+ tr.nt) td { border-bottom: none; }
+.report .wk .cv { position: relative; }
+.report .wk .nn { position: absolute; top: 0; right: -7px; font-size: 11px; font-weight: 800; color: var(--accent); line-height: 1; }
+.repnotes { display: flex; flex-direction: column; margin-top: 8px; }
+.repnotes h2 { margin: 0 0 6px; }
+.rn { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 16px; }
+.rn-no { color: var(--accent); grid-row: span 2; }
+.rn-when { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.rn-when span { color: var(--muted); font-size: 15px; }
 @media print {
   body { background: #fff; font-size: 12pt; }
   .nav, .no-print, .toast { display: none !important; }

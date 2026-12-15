@@ -749,39 +749,44 @@ function reportData(from, to) {
   return { days, avg: average(days.flatMap((d) => d.list)), count: days.reduce((a, d) => a + d.list.length, 0) };
 }
 // Alle Tage des Zeitraums (wie in der Übersicht), je Tag die vier Tageszeiten und die Notizen
+// Alle Tage des Zeitraums (wie in der Übersicht). Messungen mit Notiz bekommen eine Nummer,
+// die Notizen selbst stehen gesammelt in «notes» (für die Liste unter der Tabelle).
 function reportGrid(from, to) {
-  const out = [];
+  const rows = [], notes = [];
   for (let d = parseYmd(from); ymd(d) <= to; d = addDays(d, 1)) {
     const day = ymd(d);
     const cells = SLOTS.map((s) => db.entries[keyOf(day, s.id)] || null);
-    const notes = SLOTS.map((s, i) => {
-      const e = cells[i];
+    const nos = cells.map((e, i) => {
       const t = e && e.notes && e.notes.length ? e.notes.join(', ') : '';
-      return t ? `${s.name}: ${t}` : '';
-    }).filter(Boolean).join('  ·  ');
-    out.push({ day, d, cells, notes });
+      if (!t) return 0;
+      notes.push({ no: notes.length + 1, d, slot: SLOTS[i], e, text: t });
+      return notes.length;
+    });
+    rows.push({ day, d, cells, nos });
   }
-  return out;
+  return { rows, notes };
 }
 function reportParts(from, to, prev) {
   const { avg, count } = reportData(from, to);
   const grid = reportGrid(from, to);
-  const rows = count ? grid.map((g, i) => {
-    const cells = g.cells.map((e) => {
+  const rows = count ? grid.rows.map((g, i) => {
+    const cells = g.cells.map((e, k) => {
       if (!e) return '<td><span class="small">–</span></td>';
       const r = rate(e);
-      return `<td><span class="cv"><span class="c ${r.cls}">${r.mark}${e.sys}/${e.dia}</span>${e.pulse ? `<span class="pl">${e.pulse}</span>` : ''}</span></td>`;
+      const no = g.nos[k] ? `<sup class="nn">${g.nos[k]}</sup>` : '';
+      return `<td><span class="cv"><span class="c ${r.cls}">${r.mark}${e.sys}/${e.dia}</span>${no}${e.pulse ? `<span class="pl">${e.pulse}</span>` : ''}</span></td>`;
     }).join('');
     const sep = g.d.getDay() === 1 && i > 0 ? ' wk-sep' : '';
-    return `<tr class="${sep}"><th scope="row"><span class="dayname">${WD_SHORT[g.d.getDay()]}</span><span class="daynum">${g.d.getDate()}.${g.d.getMonth() + 1}.</span></th>${cells}</tr>`
-      + (g.notes ? `<tr class="nt"><td colspan="5">${esc(g.notes)}</td></tr>` : '');
+    return `<tr class="${sep}"><th scope="row"><span class="dayname">${WD_SHORT[g.d.getDay()]}</span><span class="daynum">${g.d.getDate()}.${g.d.getMonth() + 1}.</span></th>${cells}</tr>`;
   }).join('') : '';
+  const noteList = rows && grid.notes.length ? `<div class="repnotes"><h2>Notizen</h2>${grid.notes.map((n) =>
+    `<div class="rn"><b class="rn-no">${n.no}</b><span class="rn-when"><b>${WD_SHORT[n.d.getDay()]} ${n.d.getDate()}.${n.d.getMonth() + 1}. · ${n.slot.name}</b><span>${n.e.sys}/${n.e.dia}${n.e.pulse ? `, Puls ${n.e.pulse}` : ''}</span></span><span class="rn-t">${esc(n.text)}</span></div>`).join('')}</div>` : '';
   const cur = reportPreset(from, to);
   return {
     head: `Zeitraum ${dmy(parseYmd(from))} – ${dmy(parseYmd(to))} · erstellt am ${dmy(new Date())}`,
     seg: segHtml([['month', '1 Monat'], [90, '3 Monate']], cur, prev ?? cur, 'rrange'),
     body: `${avg ? `<div><b>Durchschnitt: ${avg.sys}/${avg.dia} mmHg${avg.pulse ? `, Puls ${avg.pulse}` : ''}</b> · ${count} ${count === 1 ? 'Messung' : 'Messungen'}</div>` : ''}
-    ${rows ? `<table class="wk"><thead><tr><th scope="col" style="width:14%;text-align:left;padding-left:10px">Tag</th>${SLOTS.map((s) => `<th scope="col" style="width:21.5%">${s.name}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}`
+    ${rows ? `<table class="wk"><thead><tr><th scope="col" style="width:14%;text-align:left;padding-left:10px">Tag</th>${SLOTS.map((s) => `<th scope="col" style="width:21.5%">${s.name}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>${noteList}` : '<div class="sub">Keine Werte in diesem Zeitraum.</div>'}`
   };
 }
 function viewReport() {
@@ -894,14 +899,14 @@ function buildReportPdf(from, to) {
     text(lx + 18, y, t, 9, false, ink[c]); lx += 18 + pdfWidth(t, 9, false) + 18;
   });
   y -= 14;
-  text(L, y, 'Oben/Unten in mmHg, darunter Puls pro Minute. Notizen stehen unter dem jeweiligen Tag.', 9, false, '0.45 0.47 0.5'); y -= 24;
+  text(L, y, 'Oben/Unten in mmHg, darunter Puls pro Minute. Eine kleine Nummer verweist auf die Notizen unter der Tabelle.', 9, false, '0.45 0.47 0.5'); y -= 24;
   if (!days.length) text(L, y, 'Keine Werte in diesem Zeitraum.', 11);
   else {
     head();
-    reportGrid(from, to).forEach((row, ri) => {
-      const notes = row.notes ? pdfWrap(`Notizen – ${row.notes}`, 8.5, R - L - dayW - 8) : [];
-      const rowH = 30, notesH = notes.length * 11;
-      if (y - rowH - notesH < 60) { newPage(); head(); }
+    const grid = reportGrid(from, to);
+    grid.rows.forEach((row) => {
+      const rowH = 30;
+      if (y - rowH < 60) { newPage(); head(); }
       const top = y + 14;
       // Tag
       text(L + 6, top - 13, WD_SHORT[row.d.getDay()], 10, true);
@@ -916,17 +921,37 @@ function buildReportPdf(from, to) {
         rect(cx - vw / 2 - 5, top - 16, vw + 10, 15, fill[r.cls]);
         if (aw) arrow(cx - vw / 2, top - 12, ink[r.cls]);
         text(cx - vw / 2 + aw, top - 12, val, 11, true, ink[r.cls]);
+        if (row.nos[i]) text(cx + vw / 2 + 7, top - 7, String(row.nos[i]), 7.5, true, '0.11 0.31 0.54');
         const sub = [e.pulse ? `Puls ${e.pulse}` : '', e.time || ''].filter(Boolean).join('  ·  ');
         if (sub) center(cx, top - 26, sub, 8, false, '0.4 0.42 0.45');
       });
-      notes.forEach((n, k) => text(L + dayW + 4, top - rowH - 6 - k * 11, n, 8.5, false, '0.29 0.31 0.35'));
-      const bottom = top - rowH - notesH - (notes.length ? 4 : 0);
+      const bottom = top - rowH;
       // Trennlinie; vor einem Montag kräftiger (Wochenbeginn)
       const next = addDays(row.d, 1);
       const weekEnd = next.getDay() === 1;
       line(L, bottom, R, bottom, weekEnd ? 0.55 : 0.85, weekEnd ? 1.2 : 0.4);
       y = bottom - 14;
     });
+    // Notizen gesammelt unter der Tabelle, mit derselben Nummer wie beim Wert
+    if (grid.notes.length) {
+      const tx = L + 150, tw = R - tx;
+      const title = (t) => { text(L, y, t, 13, true); y -= 20; };
+      y -= 8;
+      if (y < 110) newPage();
+      title('Notizen');
+      grid.notes.forEach((n) => {
+        const lines = pdfWrap(n.text, 9.5, tw);
+        const h = Math.max(2, lines.length) * 12 + 6;
+        if (y - h < 60) { newPage(); title('Notizen (Fortsetzung)'); }
+        text(L, y, String(n.no), 9.5, true, '0.11 0.31 0.54');
+        text(L + 18, y, `${WD_SHORT[n.d.getDay()]} ${dmy(n.d)} · ${n.slot.name}`, 9.5, true);
+        text(L + 18, y - 12, `${n.e.sys}/${n.e.dia}${n.e.pulse ? `, Puls ${n.e.pulse}` : ''}`, 8.5, false, '0.4 0.42 0.45');
+        lines.forEach((l, k) => text(tx, y - k * 12, l, 9.5));
+        const bottom = y - h + 8;
+        line(L, bottom, R, bottom, 0.88, 0.4);
+        y = bottom - 13;
+      });
+    }
   }
   pages.push(ops);
 
